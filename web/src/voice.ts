@@ -1,0 +1,149 @@
+import { jsonApi } from './data';
+
+type DeviceCommand = { id: string; action: string; args?: Record<string, string> };
+type Credentials = { appId: string; uid: number; channel: string; token: string; rideToken: string; agentId: string };
+type Callbacks = {
+  line: (speaker: 'rider' | 'copilot' | 'activity', text: string, subtitle?: string) => void;
+  status: (state: string) => void;
+  shouldTranslate: () => boolean;
+  subtitle: (text: string, english: string) => void;
+  device: (command: DeviceCommand) => Promise<unknown>;
+};
+
+export type VoiceSession = { stop(): Promise<void>; mute(value: boolean): Promise<void> };
+
+export async function startLiveVoice(callbacks: Callbacks, language: string): Promise<VoiceSession> {
+  const [{ default: AgoraRTC }, rtmModule] = await Promise.all([import('agora-rtc-sdk-ng'), import('agora-rtm')]);
+  const microphone = await AgoraRTC.createMicrophoneAudioTrack({ AEC: true, ANS: true, AGC: true });
+  const client = AgoraRTC.createClient({ mode: 'rtc', codec: 'vp8' });
+  let credentials: Credentials | undefined;
+  let clientJoined = false;
+  const rtm = rtmModule.default;
+  let signaling: InstanceType<typeof rtm.RTM> | undefined;
+  let stopped = false;
+  const seen = new Set<string>();
+
+  const stop = async () => {
+    if (stopped) return;
+    stopped = true;
+    microphone.close();
+    await Promise.allSettled([
+      signaling?.logout(),
+      clientJoined ? client.leave() : undefined,
+      credentials ? jsonApi('/web/agent/stop', {}, credentials.rideToken) : undefined,
+    ]);
+  };
+
+  try {
+    credentials = await jsonApi<Credentials>('/web/agent/start', { language });
+    const session = credentials;
+    signaling = new rtm.RTM(session.appId, String(session.uid));
+    signaling.addEventListener('message', async event => {
+      try {
+        const payload = JSON.parse(typeof event.message === 'string' ? event.message : new TextDecoder().decode(event.message));
+        if (payload.object === 'pillion.request') {
+          let result;
+          try {
+            result = { id: payload.id, ok: true, data: await callbacks.device(payload) };
+          } catch (error) {
+            result = { id: payload.id, ok: false, error: error instanceof Error ? error.message : 'browser_action_failed' };
+          }
+          await jsonApi('/ride/device-result', result, session.rideToken);
+        } else if (payload.object === 'user.transcription' || payload.object === 'assistant.transcription') {
+          const rider = payload.object === 'user.transcription';
+          const partial = rider ? payload.final === false : Number(payload.turn_status ?? 1) === 0;
+          if (partial || typeof payload.text !== 'string' || !payload.text.trim()) return;
+          const turnId = Number(payload.turn_id);
+          const key = rider && Number.isInteger(turnId) && turnId >= 0
+            ? payload.object + '|' + turnId
+            : [payload.object, payload.turn_id ?? '', payload.text].join('|');
+          if (seen.has(key)) return;
+          if (seen.size > 150) seen.clear();
+          seen.add(key);
+          if (rider) {
+            callbacks.line('rider', payload.text);
+            void jsonApi('/ride/turn', { text: payload.text, turnId: payload.turn_id }, session.rideToken).catch(() => {});
+          } else {
+            callbacks.line('copilot', payload.text);
+            if (callbacks.shouldTranslate() && /[\u0900-\u097F\u0C80-\u0CFF]/u.test(payload.text)) {
+              const original = payload.text;
+              void jsonApi<{ english: string }>('/ride/translate', { text: original }, session.rideToken)
+                .then(result => callbacks.subtitle(original, result.english)).catch(() => {});
+            }
+          }
+        } else if (payload.object === 'message.state') {
+          callbacks.status(String(payload.state ?? 'Listening'));
+        } else if (payload.object === 'pillion.action' && payload.text) {
+          callbacks.line('activity', payload.text);
+        } else if (payload.object === 'pillion.notice' && payload.code === 'ride_time_limit') {
+          callbacks.status('Voice session ended');
+          await stop();
+        }
+      } catch {
+        if (!stopped) callbacks.status('Voice signal interrupted');
+      }
+    });
+    client.on('user-published', async (user, mediaType) => {
+      if (mediaType !== 'audio') return;
+      try {
+        await client.subscribe(user, mediaType);
+        user.audioTrack?.play();
+      } catch {
+        if (!stopped) callbacks.status('Playback needs permission');
+      }
+    });
+    await signaling.login({ token: session.token });
+    await signaling.subscribe(session.channel, { withMessage: true, withPresence: false });
+    await client.join(session.appId, session.channel, session.token, session.uid);
+    clientJoined = true;
+    await client.publish(microphone);
+    callbacks.status('Listening');
+    return { stop, mute: value => microphone.setMuted(value) };
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+}
+
+type BrowserRecognition = {
+  lang: string;
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+};
+
+export function listenOnce(language: string, heard: (text: string) => void, status: (value: string) => void) {
+  const browser = window as Window & {
+    SpeechRecognition?: new () => BrowserRecognition;
+    webkitSpeechRecognition?: new () => BrowserRecognition;
+  };
+  const Recognition = browser.SpeechRecognition ?? browser.webkitSpeechRecognition;
+  if (!Recognition) return status('Voice input is unavailable here. Try a sample command.');
+  const recognition = new Recognition();
+  recognition.lang = language === 'hinglish' ? 'hi-IN' : language;
+  let failed = false;
+  recognition.onresult = event => {
+    const phrase = event.results[0]?.[0]?.transcript.trim();
+    if (phrase) heard(phrase);
+  };
+  recognition.onerror = event => {
+    failed = true;
+    status(event.error === 'not-allowed' ? 'Microphone permission is off.' : 'Could not hear you. Try again.');
+  };
+  recognition.onend = () => { if (!failed) status('Ready'); };
+  try {
+    recognition.start();
+    status('Listening');
+  } catch {
+    status('Microphone is busy. Try again.');
+  }
+}
+
+export function speakPreview(text: string, language: string) {
+  if (!('speechSynthesis' in window)) return;
+  window.speechSynthesis.cancel();
+  const speech = new SpeechSynthesisUtterance(text);
+  speech.lang = language === 'hinglish' ? 'hi-IN' : language;
+  window.speechSynthesis.speak(speech);
+}

@@ -1,0 +1,55 @@
+# Render Blueprint: Kelevox web and backend in one service (Singapore).
+# Free sleeps after 15 minutes without traffic. Starter keeps the server awake.
+# One instance only: rides, pending SMS/call confirmations and Live Guardian links live in memory.
+# Secrets are marked sync: false: Render asks for them when the Blueprint is created, and they stay
+# in the dashboard (Environment tab), never in git.
+services:
+  - type: web
+    name: kelevox
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeployTrigger: off # a deploy restarts the process and ends live rides and SOS links
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: WEB_LIVE_ENABLED
+        value: "true"
+      - key: AGORA_APP_ID
+        sync: false
+      - key: AGORA_APP_CERTIFICATE
+        sync: false
+      - key: AGORA_AREA
+        value: AP
+      - key: AGORA_AGENT_UID
+        value: "1000"
+      - key: LLM_PROVIDER
+        value: openai
+      - key: VOICE_STACK
+        value: sarvam
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: MAPS_PROVIDER
+        value: geoapify
+      - key: GEOAPIFY_API_KEY
+        sync: false
+      - key: GUARDIAN_ENABLED
+        value: "true"
+      - key: CALL_ANSWER_ENABLED
+        value: "true"
+      - key: APP_KEY
+        generateValue: true
+      - key: DEBUG_ROUTES
+        value: "false"
+      - key: RIDES_ENABLED
+        value: "true"
+      - key: MAX_RIDE_MINUTES
+        value: "10"
+      - key: MAX_RIDES_PER_DAY
+        value: "40"
+      - key: MAX_AGENT_MINUTES_PER_DAY
+        value: "300"
+      - key: MAX_CONCURRENT_RIDES
+        value: "5"

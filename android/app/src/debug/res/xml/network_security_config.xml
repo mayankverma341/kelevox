@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug only: plain HTTP to the local dev backend, over adb reverse (localhost), the emulator's
+     host alias (10.0.2.2) or the laptop's Wi-Fi address, which changes with the network, so it
+     can't be listed here. Release builds are HTTPS-only (src/main). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

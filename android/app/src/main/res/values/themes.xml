@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Window theme before Compose draws, in the app's background colour (values-night: dark). -->
+    <style name="Theme.Pillion" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
+    <!-- The launcher activity: black from the first frame, like the intro video (MainActivity
+         switches to the app colour when there's no intro). -->
+    <style name="Theme.Pillion.Launch" parent="Theme.Pillion">
+        <item name="android:windowBackground">@color/intro_black</item>
+    </style>
+
+    <!-- Crash / SOS alert: dark from the first frame, over the lock screen. -->
+    <style name="Theme.Pillion.Alert" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/alert_window</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
+    <!-- "Share → Pillion": no window of its own; it hands the image over and brings the ride screen forward. -->
+    <style name="Theme.Pillion.Invisible" parent="android:Theme.Translucent.NoTitleBar">
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowNoDisplay">false</item>
+    </style>
+</resources>

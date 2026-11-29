@@ -1,0 +1,43 @@
+# Local notes (kept on the laptop, not in the repo)
+CLAUDE.md
+docs/DEMO_SCRIPT.md
+docs/SUBMISSION.md
+docs/RELEASE_CHECKLIST.md
+*.apk.sha256
+
+# Secrets — never commit
+.env
+.env.*
+!.env.example
+*.keystore
+*.jks
+
+# Node
+node_modules/
+npm-debug.log*
+
+# Android / Gradle
+.gradle/
+.kotlin/
+build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+
+# IDEs / OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# /brag trailer projects and renders (large, kept local)
+brag-film/
+brag-output/
+/.env
+/web/node_modules/
+/web/dist/
+
