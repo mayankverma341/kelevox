@@ -1,5 +1,5 @@
 import { config } from '../config.js';
-import { distanceKm, fetchJson, MapsError, pinCodeOf } from './common.js';
+import { addressIncludesPart, distanceKm, fetchJson, MapsError, pinCodeOf } from './common.js';
 
 // Geoapify (MAPS_PROVIDER=geoapify; free tier, OpenStreetMap data). No live traffic: routes use
 // Geoapify's "approximated" model, which slows typically busy roads (free-flow said 8 min for
@@ -184,6 +184,8 @@ async function search(params, bias) {
     lng: r.lon,
     type: r.result_type,
     name: r.street || r.name || '',
+    city: r.city,
+    postcode: r.postcode,
     match: r.rank?.match_type,
     // A locality's own name, else the suburb; tehsils are administrative, riders don't use them.
     area: [AREA_TYPES.has(r.result_type) ? r.name : null, r.suburb, r.district].find((a) => a && !/tehsil/i.test(a)) ?? null,
@@ -227,16 +229,22 @@ export async function geocodeAddress(address, { area, near }) {
     (!locality || distanceKm(precise, locality) <= IN_LOCALITY_KM) &&
     !hits.some((h) => h.type === precise.type && inArea(h) && distanceKm(h, precise) > SAME_PLACE_KM);
 
-  const normalizedAddress = address.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const streets = hits.filter(p => {
     if (p.type !== 'street' || !inArea(p) || !(locality || pinHits.length === 1)) return false;
-    const name = p.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-    return name.length >= 4 && (' ' + normalizedAddress + ' ').includes(' ' + name + ' ') &&
+    return p.name.trim().length >= 4 && addressIncludesPart(address, p.name) &&
       (!locality || distanceKm(p, locality) <= IN_LOCALITY_KM);
   });
+  // An explicit remote city and full landmark match are stronger than proximity to the rider.
+  const top = hits[0];
+  const distantLandmark = top && !inArea(top) && PRECISE_TYPES.has(top.type) && top.match === 'full_match'
+    && (!pin || top.postcode === pin) && addressIncludesPart(address, top.city)
+    && addressIncludesPart(address, top.label.split(',')[0])
+    && !hits.slice(1).some(hit => hit.type === top.type && hit.match === 'full_match'
+      && hit.city === top.city && distanceKm(hit, top) > SAME_PLACE_KM);
   const street = streets[0];
   let result;
-  if (exact) result = point(precise, 'found');
+  if (distantLandmark) result = point(top, 'found');
+  else if (exact) result = point(precise, 'found');
   else if (street && streets.every(candidate => distanceKm(street, candidate) < 0.75)) result = point(street, 'approximate');
   else if (locality) result = point(locality, 'approximate');
   else if (pinHits.length === 1 && pinHits[0].type === 'postcode' && pinHits[0].match === 'full_match') {

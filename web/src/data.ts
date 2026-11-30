@@ -13,7 +13,7 @@ export type Order = {
 
 export type Point = { lat: number; lng: number };
 export type Maneuver = { text: string; point: Point; meters: number };
-export type Route = { distanceMeters: number; durationSeconds: number; steps: Maneuver[]; destination?: Point; sample?: boolean; approximate?: boolean };
+export type Route = { distanceMeters: number; durationSeconds: number; steps: Maneuver[]; destination?: Point; approximate?: boolean };
 export type Trip = { endedAt: number; payout: number; sample?: boolean };
 export type Language = 'en-IN' | 'hi-IN' | 'hinglish' | 'kn-IN' | 'mr-IN';
 
@@ -87,20 +87,6 @@ export function earningSummary(trips: Trip[], now = new Date(), includeSamples =
       return { day: new Date(start).toLocaleDateString('en-IN', { weekday: 'short', timeZone: 'Asia/Kolkata' }),
         ...sum(start, start + day) };
     }),
-  };
-}
-
-export function sampleRoute(order: Order): Route {
-  const index = Math.max(0, demoOrders.findIndex(item => item.id === order.id));
-  return {
-    distanceMeters: 2300 + index * 850,
-    durationSeconds: 480 + index * 120,
-    sample: true,
-    steps: [
-      { text: 'Continue on Vikas Marg.', point: { lat: 28.6271, lng: 77.2692 }, meters: 650 },
-      { text: 'Keep left toward the metro station.', point: { lat: 28.6288, lng: 77.2731 }, meters: 450 },
-      { text: 'The drop is ahead on your left.', point: order.point ?? { lat: 28.6305, lng: 77.2776 }, meters: 150 },
-    ],
   };
 }
 

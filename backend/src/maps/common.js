@@ -48,3 +48,9 @@ export function pinCodeOf(address) {
   const match = String(address).match(/(?<!\d)([1-8]\d{2})\s?(\d{3})(?!\d)/);
   return match ? match[1] + match[2] : null;
 }
+
+export function addressIncludesPart(address, part) {
+  const normalize = (text) => text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+  const name = normalize(part ?? '');
+  return name.length >= 3 && ` ${normalize(address)} `.includes(` ${name} `);
+}

@@ -1,5 +1,5 @@
 import { config } from '../config.js';
-import { distanceKm, fetchJson, MapsError } from './common.js';
+import { addressIncludesPart, distanceKm, fetchJson, MapsError, pinCodeOf } from './common.js';
 
 // Google Maps Platform (MAPS_PROVIDER=google): Routes API + Places API (New), both with the
 // TWO_WHEELER travel mode (beta; well covered in India). Routes use live traffic.
@@ -130,9 +130,15 @@ export async function geocodeAddress(address, { area, near }) {
   );
   if (json.status === 'ZERO_RESULTS') return { status: 'not_found' };
   if (json.status !== 'OK') throw new MapsError(`maps_geocode_${json.status}`);
+  const pin = pinCodeOf(address);
   const hits = json.results
     .map((r) => ({ ...r, lat: r.geometry.location.lat, lng: r.geometry.location.lng }))
-    .filter((r) => !near || distanceKm(r, near) <= 20);
+    .filter((r) => {
+      if (!near || distanceKm(r, near) <= 20) return true;
+      if (r.partial_match) return false;
+      const component = type => r.address_components.find(c => c.types.includes(type))?.long_name;
+      return pin ? component('postal_code') === pin : addressIncludesPart(address, component('locality'));
+    });
   const top = hits[0];
   if (!top) return { status: 'not_found' };
   if (hits.some((h) => distanceKm(h, top) > 3)) return { status: 'ambiguous' };

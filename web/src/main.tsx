@@ -7,15 +7,15 @@ import {
 } from 'lucide-react';
 import {
   demoOrders, earningSummary, jsonApi, languages, locate, metresBetween, money, prompts, whatsappLink,
-  readStorage, sampleRoute, writeStorage, type Capabilities, type Language, type Order, type Point,
+  readStorage, writeStorage, type Capabilities, type Language, type Order, type Point,
   type Route, type Trip,
 } from './data';
-import { listenOnce, speakPreview, startLiveVoice, type VoiceSession } from './voice';
+import { listenOnce, speakPreview, startLiveVoice, type Caption, type VoiceSession } from './voice';
 import { scanOrder, type OrderFields } from './scan';
 import './styles.css';
 
 type Tab = 'Ride' | 'Earnings' | 'Safety';
-type Line = { speaker: 'rider' | 'copilot' | 'activity'; text: string; subtitle?: string };
+type Line = { speaker: 'rider' | 'copilot' | 'activity'; text: string } & Caption;
 type Draft = { recipient: string; text: string; orderRef?: string; kind?: 'sms' | 'whatsapp'; approved?: boolean };
 type ActiveRoute = { order: Order; route: Route; step: number };
 
@@ -129,8 +129,8 @@ function App() {
     };
   }, []);
 
-  const addLine = (speaker: Line['speaker'], text: string, subtitle?: string) => {
-    setLines(current => [...current.slice(-24), { speaker, text, subtitle }]);
+  const addLine = (speaker: Line['speaker'], text: string) => {
+    setLines(current => [...current.slice(-24), { speaker, text }]);
   };
 
   function respond(text: string, spoken = text) {
@@ -143,12 +143,11 @@ function App() {
     if (sessionMode === 'live') void session.current?.say(text).catch(() => setNotice('Voice guidance is unavailable. Follow the directions on screen when parked.'));
   }
 
-  function addSubtitle(text: string, english: string) {
-    setLines(current => current.map(line => line.text === text ? { ...line, subtitle: english } : line));
+  function addCaption(speaker: Line['speaker'], text: string, caption: Caption) {
+    setLines(current => current.map(line => line.speaker === speaker && line.text === text ? { ...line, ...caption } : line));
   }
 
   async function routeFor(order: Order, point?: Point) {
-    if (order.sample) return sampleRoute(order);
     const origin = point ?? await locate();
     const drop = order.point ?? await lookupDrop(order, origin);
     if (!drop) throw new Error('The delivery address could not be located. Add a street, landmark or PIN code.');
@@ -158,7 +157,7 @@ function App() {
   }
 
   useEffect(() => {
-    if (!activeRoute || activeRoute.route.sample || !navigator.geolocation) return;
+    if (!activeRoute || !navigator.geolocation) return;
     const { order, route } = activeRoute;
     if (!route.steps[activeRoute.step]) return;
     const completionPoint = route.steps[activeRoute.step + 1]?.point ?? route.destination ?? order.point;
@@ -223,7 +222,7 @@ function App() {
         const brief = orders.slice(0, 2).map(order => order.area || order.address).join(' and ');
         const local: Partial<Record<Language, string>> = {
           'hi-IN': remaining + ' डिलीवरी बाकी हैं।',
-          hinglish: remaining + ' delivery बाकी हैं।',
+          hinglish: remaining + ' deliveries baaki hain.',
           'kn-IN': remaining + ' ಡೆಲಿವರಿಗಳು ಬಾಕಿ ಇವೆ.',
           'mr-IN': remaining + ' डिलिव्हरी बाकी आहेत.',
         };
@@ -234,7 +233,7 @@ function App() {
         const amount = totals.earned_rupees;
         const local: Partial<Record<Language, string>> = {
           'hi-IN': 'आज की कमाई ' + amount + ' रुपये।',
-          hinglish: 'आज ' + amount + ' रुपये कमाए।',
+          hinglish: 'Aaj ' + amount + ' rupees kamaye.',
           'kn-IN': 'ಇಂದಿನ ಗಳಿಕೆ ' + amount + ' ರೂಪಾಯಿ.',
           'mr-IN': 'आजची कमाई ' + amount + ' रुपये.',
         };
@@ -250,33 +249,37 @@ function App() {
         if (!currentOrder) return respond('Add a delivery to get directions.');
         const route = await routeFor(currentOrder);
         setActiveRoute({ order: currentOrder, route, step: 0 });
-        announceRoute((route.sample ? 'Sample route. ' : route.approximate ? 'Directions to the approximate drop. ' : '') + (route.steps[0]?.text ?? 'The route is ready.'));
-      } else if (/^(?:where(?:'s| is) (?:my |the )?)?(?:next (?:stop|drop)|नेक्स्ट (?:स्टॉप|टॉप|ड्रॉप)(?: कहां पर है)?)[?. ]*$/iu.test(words)) {
+        announceRoute((route.approximate ? 'Directions to the approximate drop. ' : '') + (route.steps[0]?.text ?? 'The route is ready.'));
+      } else if (/^(?:(?:where(?:'s| is) (?:my |the )?)?next (?:stop|drop|delivery)(?: (?:kahan|kaha)(?: par)? hai)?|(?:नेक्स्ट|अगली) (?:स्टॉप|टॉप|ड्रॉप|डिलीवरी)(?: कह[ांँ]+(?: पर)? है(?: मेर[ीा])?)?)[?. ।]*$/iu.test(words)) {
         if (!currentOrder) return respond('Add a delivery to check the next stop.');
-        respond('Your next drop is ' + (currentOrder.area || currentOrder.address) + '.');
+        respond((language === 'hinglish' ? 'Aapki next delivery yahan hai. ' : 'Your next drop is ') + (currentOrder.address || currentOrder.area) + '.');
       } else if (/\b(?:date|month|weekday|year|day of the week)\b|तारीख|कौन सा महीना|कौन सा दिन|वर्ष/iu.test(words)) {
         const date = new Date().toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
         respond(date + ' in India.');
-      } else if (/^(?:what(?:'s| is) the (?:current )?time|what time is it|current time|समय क्या है|कितने बजे हैं)[?. ]*$/iu.test(words)) {
-        respond(new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' }) + ' India Standard Time.');
+      } else if (/^(?:what(?:'s| is) the (?:current )?time|what time is it|current time|(?:अभी )?(?:समय|टाइम) क्या (?:हुआ )?है|कितने बजे हैं|(?:abhi )?(?:time kya (?:hua )?hai|kitne baje hain))[?. ।]*$/iu.test(words)) {
+        const time = new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' });
+        respond(language === 'hinglish' ? 'Abhi India mein ' + time + ' hai.' : time + ' India Standard Time.');
+      } else if (/weather|rain|mausam|मौसम|वेदर|ಹವಾಮಾನ/i.test(words)) {
+        if (!capabilities.weather) return respond('Live weather is unavailable in preview.');
+        const weather = await jsonApi<{ temperature_c: number; rain_chance_next_hours_percent: number }>('/web/weather', await locate());
+        respond(language === 'hinglish'
+          ? 'Abhi ' + weather.temperature_c + ' degrees hain. Baarish ka chance ' + weather.rain_chance_next_hours_percent + ' percent hai.'
+          : 'It’s ' + weather.temperature_c + ' degrees with a ' + weather.rain_chance_next_hours_percent + ' percent chance of rain.');
       } else if (/next|drop|eta|how far|kitna|दूर|ದೂರ|नेक्स्ट|स्टॉप|ड्रॉप|टॉप|ऐस्टीमेटेड|डिलीवरी|how long|time/i.test(words)) {
         if (!currentOrder) return respond('Add a delivery to get an ETA.');
-        const current = activeRoute?.order.id === currentOrder.id ? activeRoute : undefined;
-        const route = current?.route ?? await routeFor(currentOrder);
-        const { minutes } = remaining(route, current?.step ?? 0);
-        if (minutes === 0) return respond('You’re at the drop.');
+        const route = await routeFor(currentOrder);
+        const minutes = Math.max(1, Math.round(route.durationSeconds / 60));
+        const hours = Math.floor(minutes / 60);
+        const englishTime = hours ? hours + (hours === 1 ? ' hour' : ' hours') + ' and ' + minutes % 60 + ' minutes' : minutes + ' minutes';
+        const hinglishTime = hours ? hours + ' ghante aur ' + minutes % 60 + ' minute' : minutes + ' minute';
         const local: Partial<Record<Language, string>> = {
           'hi-IN': 'अगली डिलीवरी लगभग ' + minutes + ' मिनट दूर है।',
-          hinglish: 'अगला drop करीब ' + minutes + ' मिनट दूर है।',
+          hinglish: 'Next drop tak lagbhag ' + hinglishTime + ' lagenge.',
           'kn-IN': 'ಮುಂದಿನ ಡೆಲಿವರಿಗೆ ಸುಮಾರು ' + minutes + ' ನಿಮಿಷ.',
           'mr-IN': 'पुढची डिलिव्हरी साधारण ' + minutes + ' मिनिटांवर आहे.',
         };
-        respond((route.sample ? 'Sample ETA. ' : route.approximate ? 'Estimate to the drop area. ' : '')
-          + (local[language] ?? 'Your next drop is about ' + minutes + ' minutes away.'));
-      } else if (/weather|rain|mausam|मौसम|ಹವಾಮಾನ/i.test(words)) {
-        if (!capabilities.weather) return respond('Live weather is unavailable in preview.');
-        const weather = await jsonApi<{ temperature_c: number; rain_chance_next_hours_percent: number }>('/web/weather', await locate());
-        respond('It’s ' + weather.temperature_c + ' degrees with a ' + weather.rain_chance_next_hours_percent + ' percent chance of rain.');
+        respond((route.approximate ? 'Estimate to the drop area. ' : '')
+          + (local[language] ?? 'Your next drop is about ' + englishTime + ' away.'));
       } else if (/petrol|fuel|pump|puncture|atm|toilet/i.test(words)) {
         if (!capabilities.maps) return respond('Nearby search needs live maps.');
         const category = /atm/i.test(words) ? 'atm' : /toilet/i.test(words) ? 'toilet' : /puncture/i.test(words) ? 'bike_repair' : 'fuel';
@@ -310,7 +313,7 @@ function App() {
       const order = data.currentOrder;
       return {
         customer_name: order.name, drop_address: order.address, drop_area: order.area, order_ref: order.id,
-        ...(order.sample ? { sample_order: true, sample_route: sampleRoute(order) } : {}),
+        ...(order.sample ? { sample_order: true } : {}),
         ...(order.point ? { drop_lat: order.point.lat, drop_lng: order.point.lng, drop_precision: order.approximate ? 'area' : 'exact', drop_label: order.dropLabel } : {}),
       };
     }
@@ -327,10 +330,10 @@ function App() {
         setActiveRoute(undefined);
         return { status: 'navigation_stopped' };
       }
-      if (args?.action === 'repeat' || args?.action === 'eta') {
+      if (args?.action === 'repeat') {
         const active = data.activeRoute;
-        if (!active) throw new Error('no_active_navigation');
-        return { status: 'navigation_active', instruction: active.route.steps[active.step]?.text ?? 'You’re at the drop.', minutes: remaining(active.route, active.step).minutes };
+        if (!active || active.order.id !== data.currentOrder.id) throw new Error('no_active_navigation');
+        return { status: 'navigation_active', instruction: active.route.steps[active.step]?.text ?? 'You’re at the drop.' };
       }
       const order = data.currentOrder;
       const route = await routeFor(order);
@@ -374,7 +377,7 @@ function App() {
       setCapabilities(available);
       if (!available.voice) throw new Error('The server reports live voice is unavailable.');
       const opened = await startLiveVoice({
-        line: addLine, subtitle: addSubtitle, shouldTranslate: () => context.current.captions,
+        line: addLine, caption: addCaption, shouldTranslate: () => context.current.captions,
         device: handleLiveDevice, status: setStatus,
         ended: () => {
           session.current = undefined;
@@ -526,14 +529,9 @@ function App() {
               </> : <div className="empty">Add a delivery to get an ETA or directions.</div>}
             </section>
             {activeRoute && <section className="panel route-panel" aria-label="Route directions">
-              <div className="panel-title"><div className="section-icon"><Compass size={20} /></div><h2>{activeRoute.route.sample ? 'Sample directions' : activeRoute.route.approximate ? 'Directions to approximate drop' : 'Directions'}</h2><button className="icon-button quiet" onClick={() => setActiveRoute(undefined)} aria-label="Stop navigation"><X size={18} /></button></div>
+              <div className="panel-title"><div className="section-icon"><Compass size={20} /></div><h2>{activeRoute.route.approximate ? 'Directions to approximate drop' : 'Directions'}</h2><button className="icon-button quiet" onClick={() => setActiveRoute(undefined)} aria-label="Stop navigation"><X size={18} /></button></div>
               <p className="route-summary">{(remaining(activeRoute.route, activeRoute.step).meters / 1000).toFixed(1)} km · {remaining(activeRoute.route, activeRoute.step).minutes} min</p>
               <ol>{activeRoute.route.steps.map((step, index) => <li className={index === activeRoute.step ? 'current-step' : ''} key={index}>{step.text}</li>)}</ol>
-              {activeRoute.route.sample && <button className="button secondary" onClick={() => {
-                const step = activeRoute.step + 1;
-                setActiveRoute({ ...activeRoute, step });
-                respond(activeRoute.route.steps[step]?.text ?? 'You’re at the sample drop.');
-              }} disabled={activeRoute.step >= activeRoute.route.steps.length}>Advance sample route</button>}
             </section>}
             {draft && <section className="panel draft-panel" aria-label="Message draft">
               <div className="panel-title"><div className="section-icon"><Send size={19} /></div><h2>{draft.kind === 'whatsapp' ? 'WhatsApp' : 'SMS'} to {draft.recipient}</h2></div>
@@ -613,7 +611,7 @@ function App() {
               {sessionMode === 'idle' && <button className="button secondary" onClick={startPreview}>Browser preview</button>}
             </div>}
             <div className="voice-divider" />
-            {lines.length ? <div className="transcript" role="log" aria-label="Ride transcript">{lines.slice(-10).map((line, index) => <div className={'line ' + line.speaker} key={lines.length + '-' + index}><span>{line.speaker === 'rider' ? 'You' : line.speaker === 'activity' ? 'Ride activity' : 'Kelevox'}</span><p>{line.text}</p>{captions && line.subtitle && <small>{line.subtitle}</small>}</div>)}</div> : <div className="suggestions"><h3>Try asking</h3>{prompts[language].map(prompt => <button className="suggestion" key={prompt} onClick={() => void runCommand(prompt)} disabled={busy}><AudioLines size={18} />{prompt}<ChevronRight size={17} /></button>)}</div>}
+            {lines.length ? <div className="transcript" role="log" aria-label="Ride transcript">{lines.slice(-10).map((line, index) => <div className={'line ' + line.speaker} key={lines.length + '-' + index}><span>{line.speaker === 'rider' ? 'You' : line.speaker === 'activity' ? 'Ride activity' : 'Kelevox'}</span><p>{line.roman ?? line.text}</p>{captions && line.english && <small>{line.english}</small>}</div>)}</div> : <div className="suggestions"><h3>Try asking</h3>{prompts[language].map(prompt => <button className="suggestion" key={prompt} onClick={() => void runCommand(prompt)} disabled={busy}><AudioLines size={18} />{prompt}<ChevronRight size={17} /></button>)}</div>}
             {sessionMode === 'preview' && <form className="command" onSubmit={event => { event.preventDefault(); void runCommand(typed); }}>
               <input value={typed} onChange={event => setTyped(event.target.value)} placeholder="Try a preview command" aria-label="Preview command" maxLength={300} />
               <button className="icon-button" type="submit" disabled={!typed.trim() || busy} aria-label="Run command"><Send size={18} /></button>

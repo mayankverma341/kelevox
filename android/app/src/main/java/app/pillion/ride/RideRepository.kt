@@ -139,7 +139,7 @@ class RideRepository(
     suspend fun directions(action: String): JSONObject = withContext(Dispatchers.Main.immediate) {
         when (action) {
             "stop" -> navigation.stop()
-            "eta", "repeat" -> navigation.routeStatus()
+            "repeat" -> navigation.routeStatus()
             "start" -> {
                 val order = orders.activeOrder()
                 val existing = order.drop
@@ -433,8 +433,8 @@ class RideRepository(
         earnings.addLiveTrip(startedAt, endedAt, order.dropArea, order.payoutRupees, order.isDemo || order.isSample)
     }
 
-    /** English subtitle for a Hindi line; throws if the server or Sarvam can't. */
-    suspend fun translate(ride: RideCredentials, text: String): String = api.translate(ride.rideToken, text)
+    suspend fun caption(ride: RideCredentials, text: String, roman: Boolean, english: Boolean) =
+        api.caption(ride.rideToken, text, roman, english)
 
     /** km/h from a GPS fix of the last 10 s, or null. */
     fun riderSpeedKmh(): Float? = location.recentSpeedKmh()

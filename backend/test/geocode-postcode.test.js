@@ -42,3 +42,17 @@ test('a matching street inside the postal area is saved as an approximate point'
   assert.equal(result.lat, 12.9801);
   assert.equal(result.label, 'Test Main Road, Bengaluru');
 });
+
+test('a fully named distant landmark stays in the city in the address', async (context) => {
+  process.env.GEOAPIFY_API_KEY = 'test-key';
+  const { geocodeAddress } = await import('../src/maps/geoapify.js');
+  context.mock.method(globalThis, 'fetch', async () => Response.json({ results: [
+    { lat: 28.6411, lon: 77.2953, city: 'Delhi', result_type: 'building', rank: { match_type: 'full_match' },
+      formatted: 'Preet Vihar Metro Station, Vikas Marg, Delhi, India' },
+  ] }));
+  const near = { lat: 26.4499, lng: 80.3319 };
+  const exact = await geocodeAddress('Preet Vihar Metro Station, Delhi', { near });
+  assert.equal(exact.status, 'found');
+  assert.equal(exact.lat, 28.6411);
+  assert.equal((await geocodeAddress('Preet Vihar Metro Station', { near })).status, 'not_found');
+});

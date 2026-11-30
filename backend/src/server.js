@@ -31,7 +31,7 @@ import {
 import { acceptCallEvent, answerFromPhone, newestRide, rideForToken } from './rides.js';
 import { callEndedThink, callRingingThink, callVoiceLanguage } from './prompt.js';
 import { onRiderTurn, replyLanguage, runTool } from './tools.js';
-import { toEnglish } from './translate.js';
+import { captionText } from './translate.js';
 
 let voiceReady = false;
 try {
@@ -280,23 +280,22 @@ app.post(
   }),
 );
 
-// English subtitle for a Hindi transcript line (Sarvam). The app shows the line without one if
-// this fails; 424 keeps a failure's body JSON even through the Cloudflare tunnel.
+// Optional English subtitles and Roman-script captions for Hinglish. Independent of live audio.
 app.post(
   '/ride/translate',
   withRide(async (ride, req, res) => {
     const text = String(req.body?.text ?? '').trim();
     if (!text) return res.status(400).json({ error: 'text is required' });
     if (!translateAllowed(ride)) return res.status(429).json({ error: 'slow_down' });
-    try {
-      const source = /[\u0C80-\u0CFF]/u.test(text) ? 'kn-IN' : ride.language === 'mr-IN' ? 'mr-IN' : 'hi-IN';
-      const { english, ms } = await toEnglish(text, source);
-      console.log(`[translate] ride=${ride.channel.slice(-6)} ${ms ? `${ms} ms` : 'cached'} (${text.length} chars)`);
-      res.json({ english });
-    } catch (error) {
-      console.warn(`[translate] failed: ${error.message}`);
-      res.status(424).json({ error: 'translate_failed' });
-    }
+    const source = /[\u0C80-\u0CFF]/u.test(text) ? 'kn-IN' : ride.language === 'mr-IN' ? 'mr-IN' : 'hi-IN';
+    const wantRoman = req.body?.roman === true && ride.language === 'hinglish' && /\p{Script=Devanagari}/u.test(text);
+    const wantEnglish = req.body?.english !== false;
+    const safeCaption = (roman) => captionText(text, source, roman).catch(error => {
+      console.warn(`[translate] ${roman ? 'roman' : 'english'} failed: ${error.message}`);
+    });
+    const [english, roman] = await Promise.all([wantEnglish && safeCaption(false), wantRoman && safeCaption(true)]);
+    if (!english && !roman) return res.status(424).json({ error: 'translate_failed' });
+    res.json({ ...(english && { english }), ...(roman && { roman }) });
   }),
 );
 

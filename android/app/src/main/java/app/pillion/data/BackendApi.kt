@@ -36,7 +36,10 @@ data class RideCredentials(
     val maxRideMinutes: Int = 0,
     /** The server has "Answer calls by voice" on (the rider also turns it on in Settings). */
     val callAnswer: Boolean = false,
+    val language: String,
 )
+
+data class TranscriptCaption(val roman: String?, val english: String?)
 
 /** [code]: the server's error code (`demo_limit_reached`, `slow_down`…); [message] is fit to show. */
 class BackendException(message: String, val code: String = "") : IOException(message)
@@ -93,6 +96,7 @@ class BackendApi(
             guardianBaseUrl = json.optString("guardianBaseUrl").takeIf { it.startsWith("https://") },
             maxRideMinutes = json.optInt("maxRideMinutes", 0),
             callAnswer = json.optBoolean("callAnswer", false),
+            language = language,
         )
     }
 
@@ -164,10 +168,12 @@ class BackendApi(
         post("/ride/guardian/presence", JSONObject().put("present", present), rideToken, connectTimeoutMs = 3_000, readTimeoutMs = 5_000)
     }
 
-    /** English for a Hindi transcript line (Sarvam, via the backend). Display-only, so short timeouts. */
-    suspend fun translate(rideToken: String, text: String): String =
-        post("/ride/translate", JSONObject().put("text", text), rideToken, connectTimeoutMs = 2_000, readTimeoutMs = 4_000)
-            .getString("english")
+    /** Caption formatting stays outside the speech and tool paths. */
+    suspend fun caption(rideToken: String, text: String, roman: Boolean, english: Boolean): TranscriptCaption {
+        val body = JSONObject().put("text", text).put("roman", roman).put("english", english)
+        val json = post("/ride/translate", body, rideToken, connectTimeoutMs = 2_000, readTimeoutMs = 4_000)
+        return TranscriptCaption(json.optString("roman").ifBlank { null }, json.optString("english").ifBlank { null })
+    }
 
     /**
      * Where a scanned drop address is on the map: `{ status: found | approximate | ambiguous |

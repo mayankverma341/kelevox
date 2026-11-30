@@ -68,7 +68,7 @@ export function toolDefinitions(platform = 'android') {
     tool('getCurrentLocation', 'Get the rider’s current or last known location and its accuracy. Use for where am I or exact location, never answer with an ETA.', {}, 18_000),
     tool(
       'controlNavigation',
-      'Start turn-by-turn directions to the current delivery, repeat the next instruction, stop guidance, or report the active route ETA.',
+      'Start turn-by-turn directions to the current delivery, repeat the next instruction, stop guidance, or calculate the delivery ETA from the rider’s current location.',
       { action: { type: 'string', enum: ['start', 'repeat', 'stop', 'eta'] } },
       25_000,
     ),
@@ -165,7 +165,7 @@ const handlers = {
   },
 
   async getNextDropEta(ctx) {
-    const route = await prefetchedOr(ctx, 'eta', () => nextDropRoute(ctx.ride));
+    const route = await nextDropRoute(ctx.ride);
     return { body: route, line: `Next drop · ${route.distance_km} km · ${route.minutes} min` };
   },
 
@@ -201,6 +201,7 @@ const handlers = {
 
   async controlNavigation(ctx, { action }) {
     if (!['start', 'repeat', 'stop', 'eta'].includes(action)) throw new ToolError(400, 'unknown_navigation_action');
+    if (action === 'eta') return handlers.getNextDropEta(ctx);
     const body = await askPhone(ctx.ride, 'navigation', { action }, 22_000);
     return { body, line: null };
   },
@@ -515,26 +516,23 @@ export function spokenPhoneNumber(text = '') {
 
 async function nextDropRoute(ride) {
   const order = await askPhone(ride, 'order');
-  if (ride.platform === 'web') {
-    const sample = order.sample_route;
-    if (Number.isFinite(sample?.distanceMeters) && Number.isFinite(sample?.durationSeconds)) {
-      return {
-        drop_address: order.drop_address,
-        distance_km: round1(sample.distanceMeters / 1000),
-        minutes: Math.max(1, Math.round(sample.durationSeconds / 60)),
-        sample: true,
-      };
-    }
-  }
   let location;
   try {
     location = await askPhone(ride, 'location');
+    if (!Number.isFinite(location?.lat) || Math.abs(location.lat) > 90
+      || !Number.isFinite(location.lng) || Math.abs(location.lng) > 180 || location.age_s > 60) {
+      throw new PhoneError('location_unavailable');
+    }
   } catch (error) {
     if (!(error instanceof PhoneError)) throw error;
     throw new PhoneError(error.code, { ...error.detail, active_order: true, drop_address: order.drop_address });
   }
   const drop = await dropPoint(ride, order, location);
   const route = await routeTo(location, drop.destination);
+  if (!Number.isFinite(route.durationSeconds) || !Number.isFinite(route.distanceMeters)
+    || route.durationSeconds < 0 || route.distanceMeters < 0 || (route.durationSeconds === 0 && route.distanceMeters > 0)) {
+    throw new MapsError('no_route_found');
+  }
   return {
     drop_address: order.drop_address,
     // Only the drop's locality is known (scanned address): the time is rough.
@@ -546,21 +544,19 @@ async function nextDropRoute(ride) {
     // 'live' (Google) or 'typical_estimate' (Geoapify: usual traffic, not today's).
     traffic: route.traffic,
     ...(route.trafficDelaySeconds != null && { traffic_delay_minutes: Math.round(route.trafficDelaySeconds / 60) }),
-    ...locationAge(location),
   };
 }
 
 /**
  * Where to route to. A scanned order comes with the drop's point (looked up when the rider set it)
  * or `drop_location: 'not_found'`, or 'unchecked' if the server couldn't be reached then. The
- * seeded demo order sends only its address, geocoded as before.
+ * demo order uses its seeded destination coordinates and the rider's live origin.
  */
 async function dropPoint(ride, order, near) {
   if (Number.isFinite(order.drop_lat) && Number.isFinite(order.drop_lng)) {
     return { destination: { lat: order.drop_lat, lng: order.drop_lng }, approximate: order.drop_precision === 'area', label: order.drop_label };
   }
-  if (order.drop_location === 'not_found') throw new ToolError(409, 'drop_location_unknown');
-  if (order.drop_location === 'unchecked' || (ride.platform === 'web' && !order.sample_route)) {
+  if (['not_found', 'unchecked'].includes(order.drop_location) || ride.platform === 'web') {
     const found = await geocodeAddress(order.drop_address, { area: order.drop_area || null, near });
     if (!('lat' in found)) throw new ToolError(409, 'drop_location_unknown', { reason: found.status });
     const approximate = found.status === 'approximate';
@@ -606,7 +602,7 @@ export async function runTool(ride, name, args) {
 
 // After a tool call the LLM's latest message is the tool result, not the rider, and it drifted to
 // Hindi on English questions ("Nearest petrol pump to me" → a Hindi answer). So every result says
-// which language the rider's latest words (posted by the app) were in.
+// which language to use, including the selected Hinglish mode.
 const HINGLISH_WORDS = /\b(kya|kitna|kitne|kitni|kahan|kaha|hai|hain|batao|bata|mujhe|mera|meri|aaj|kal|paas|karo|chahiye|nahi|haan|bhai)\b/i;
 
 const UNSUPPORTED_SCRIPTS = [
@@ -620,11 +616,13 @@ const UNSUPPORTED_SCRIPTS = [
 ];
 
 export function replyLanguage(turn, preferred) {
-  if (!turn || Date.now() - turn.at > 60_000) return null;
+  const hinglish = 'conversational Hinglish, using native script for Hindi words and Latin script for English words';
+  if (!turn || Date.now() - turn.at > 60_000) return preferred === 'hinglish' ? hinglish : null;
   const unsupported = UNSUPPORTED_SCRIPTS.find(([script]) => script.test(turn.text));
   if (unsupported) return unsupported[1] + ', only a brief supported-language notice';
   if (/[\u0C80-\u0CFF]/u.test(turn.text)) return 'Kannada';
   if (preferred === 'mr-IN' && /[\u0900-\u097F]/u.test(turn.text)) return 'Marathi';
+  if (preferred === 'hinglish') return hinglish;
   return /[ऀ-ॿ]/.test(turn.text) || HINGLISH_WORDS.test(turn.text) ? 'Hindi, in Devanagari script' : 'English only';
 }
 
@@ -653,7 +651,6 @@ function toolFailure(error) {
 // to ask for is fetched early. Off, slow, rate-limited or unsure → nothing happens; the LLM path is unchanged.
 
 const PREFETCH = {
-  eta: ['eta', (ride) => nextDropRoute(ride)],
   nearby: ['location', (ride) => askPhone(ride, 'location')],
   earnings: ['earnings', (ride) => askPhone(ride, 'earnings')],
   sms_customer: ['order', (ride) => askPhone(ride, 'order')],

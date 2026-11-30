@@ -12,6 +12,8 @@ import app.pillion.data.BackendException
 import app.pillion.data.EarningsDb
 import app.pillion.data.Order
 import app.pillion.data.RideCredentials
+import app.pillion.data.TranscriptCaption
+import app.pillion.data.VoiceLanguage
 import app.pillion.device.RidePermission
 import app.pillion.order.LoadedImage
 import app.pillion.order.OrderDraft
@@ -212,9 +214,9 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
     val tripSummary: StateFlow<TripSummary?> = _tripSummary.asStateFlow()
 
     private val subtitlesOn = application.pillion.uiPrefs.subtitles
-    private val _subtitles = MutableStateFlow<Map<String, String>>(emptyMap())
-    /** English for Hindi transcript lines, by line text. Display-only: a missing one shows nothing. */
-    val subtitles: StateFlow<Map<String, String>> = _subtitles.asStateFlow()
+    private val _captions = MutableStateFlow<Map<String, TranscriptCaption>>(emptyMap())
+    val captions = _captions.asStateFlow()
+    private val romanAsked = HashSet<String>()
     private val subtitlesAsked = HashSet<String>()
 
     val uiState: StateFlow<RideUiState> = combine(
@@ -281,7 +283,7 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
         }
         // Subtitles run beside the voice loop, never in it: one backend call per final Hindi line.
         viewModelScope.launch {
-            combine(voice.transcript, subtitlesOn) { lines, _ -> lines }.collect(::requestSubtitles)
+            combine(voice.transcript, subtitlesOn) { lines, _ -> lines }.collect(::requestCaptions)
         }
         viewModelScope.launch {
             voice.events.collect { event ->
@@ -330,7 +332,8 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
         if (phase.value == Phase.Active || phase.value == Phase.Ending) return
         phase.value = Phase.Active
         _tripSummary.value = null
-        _subtitles.value = emptyMap()
+        _captions.value = emptyMap()
+        romanAsked.clear()
         subtitlesAsked.clear()
         rideGeneration++
         rideStartedAt = System.currentTimeMillis()
@@ -374,7 +377,7 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
                     } else {
                         ride = started
                         updateDemoVoiceClock()
-                        requestSubtitles(voice.transcript.value)
+                        requestCaptions(voice.transcript.value)
                         rideServices = viewModelScope.launch { serveRide(started) }
                         safety.voice = repository.safetyVoice(started)
                         safety.liveGuardian = repository.liveGuardian(started)
@@ -439,23 +442,26 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
         _tripSummary.value = null
     }
 
-    /** Asks once for each final Hindi line; called on every transcript change and when the voice connects. */
-    private fun requestSubtitles(lines: List<TranscriptLine>) {
+    private fun requestCaptions(lines: List<TranscriptLine>) {
         val current = ride ?: return
-        if (!subtitlesOn.value) return
-        lines.filter { it.isFinal && it.speaker != Speaker.Action && it.text.any(::isDevanagari) && subtitlesAsked.add(it.text) }
-            .forEach { line -> viewModelScope.launch { translate(current, line.text) } }
+        val hinglish = current.language == VoiceLanguage.Hinglish.id
+        lines.filter { it.isFinal && it.speaker != Speaker.Action && it.text.any(::isDevanagari) }.forEach { line ->
+            val roman = hinglish && romanAsked.add(line.text)
+            val english = subtitlesOn.value && subtitlesAsked.add(line.text)
+            if (roman || english) viewModelScope.launch { caption(current, line.text, roman, english) }
+        }
     }
 
-    private suspend fun translate(ride: RideCredentials, text: String) {
+    private suspend fun caption(ride: RideCredentials, text: String, roman: Boolean, english: Boolean) {
         try {
-            val english = repository.translate(ride, text)
+            val caption = repository.caption(ride, text, roman, english)
             if (this.ride?.rideToken != ride.rideToken) return
-            _subtitles.value = _subtitles.value + (text to english)
+            val previous = _captions.value[text]
+            _captions.value = _captions.value + (text to TranscriptCaption(caption.roman ?: previous?.roman, caption.english ?: previous?.english))
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            Log.d(TAG, "No subtitle (${error.message}); the line shows as is")
+            Log.d(TAG, "Caption unavailable (${error.message})")
         }
     }
 

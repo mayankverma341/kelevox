@@ -187,7 +187,7 @@ fun RideRoute(
     val riderName by viewModel.riderName.collectAsStateWithLifecycle()
     val today by viewModel.today.collectAsStateWithLifecycle()
     val muted by viewModel.micMuted.collectAsStateWithLifecycle()
-    val subtitles by viewModel.subtitles.collectAsStateWithLifecycle()
+    val captions by viewModel.captions.collectAsStateWithLifecycle()
     val subtitlesOn by LocalContext.current.pillion.uiPrefs.subtitles.collectAsStateWithLifecycle()
     val tripSummary by viewModel.tripSummary.collectAsStateWithLifecycle()
     // Read by the orb at draw time only: ten level updates a second don't recompose the screen.
@@ -417,8 +417,17 @@ fun RideRoute(
             openMaps = openMaps,
         )
     }
+    val displayedState = remember(state, captions) {
+        state.copy(transcript = state.transcript.map { line ->
+            captions[line.text]?.roman?.let { line.copy(text = it) } ?: line
+        })
+    }
+    val subtitles = remember(captions, subtitlesOn) {
+        if (subtitlesOn) captions.mapNotNull { (text, caption) -> caption.english?.let { (caption.roman ?: text) to it } }.toMap()
+        else emptyMap()
+    }
     RideScreen(
-        state = state,
+        state = displayedState,
         voiceState = voiceState,
         previewing = voicePreview != null,
         safetyState = safetyState,
@@ -434,7 +443,7 @@ fun RideRoute(
         rideStartedAt = viewModel.rideStartedAt,
         muted = muted,
         riderLevel = riderLevel,
-        subtitles = if (subtitlesOn) subtitles else emptyMap(),
+        subtitles = subtitles,
         tripSummary = tripSummary,
         onDoneSummary = viewModel::dismissTripSummary,
         notices = notices,

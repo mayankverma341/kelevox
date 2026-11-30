@@ -2,11 +2,12 @@ import { jsonApi } from './data';
 
 type DeviceCommand = { id: string; action: string; args?: Record<string, string> };
 type Credentials = { appId: string; uid: number; channel: string; token: string; rideToken: string; agentId: string };
+export type Caption = { roman?: string; english?: string };
 type Callbacks = {
-  line: (speaker: 'rider' | 'copilot' | 'activity', text: string, subtitle?: string) => void;
+  line: (speaker: 'rider' | 'copilot' | 'activity', text: string) => void;
   status: (state: string) => void;
   shouldTranslate: () => boolean;
-  subtitle: (text: string, english: string) => void;
+  caption: (speaker: 'rider' | 'copilot', text: string, caption: Caption) => void;
   device: (command: DeviceCommand) => Promise<unknown>;
   ended: () => void;
 };
@@ -68,16 +69,15 @@ export async function startLiveVoice(callbacks: Callbacks, language: string, sig
           if (seen.has(key)) return;
           if (seen.size > 150) seen.clear();
           seen.add(key);
-          if (rider) {
-            callbacks.line('rider', payload.text);
-            void jsonApi('/ride/turn', { text: payload.text, turnId: payload.turn_id }, session.rideToken).catch(() => {});
-          } else {
-            callbacks.line('copilot', payload.text);
-            if (callbacks.shouldTranslate() && /[\u0900-\u097F\u0C80-\u0CFF]/u.test(payload.text)) {
-              const original = payload.text;
-              void jsonApi<{ english: string }>('/ride/translate', { text: original }, session.rideToken)
-                .then(result => callbacks.subtitle(original, result.english)).catch(() => {});
-            }
+          const speaker = rider ? 'rider' : 'copilot';
+          const text = payload.text;
+          callbacks.line(speaker, text);
+          if (rider) void jsonApi('/ride/turn', { text, turnId: payload.turn_id }, session.rideToken).catch(() => {});
+          const roman = language === 'hinglish' && /\p{Script=Devanagari}/u.test(text);
+          const english = !rider && callbacks.shouldTranslate() && /[\u0900-\u097F\u0C80-\u0CFF]/u.test(text);
+          if (roman || english) {
+            void jsonApi<Caption>('/ride/translate', { text, roman, english }, session.rideToken)
+              .then(result => { if (!stopped) callbacks.caption(speaker, text, result); }).catch(() => {});
           }
         } else if (payload.object === 'message.state') {
           callbacks.status(String(payload.state ?? 'Listening'));

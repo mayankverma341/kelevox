@@ -117,7 +117,9 @@ function buildLlm(ride, resumed) {
     timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
   }).format();
   systemMessages.push({ role: 'system', content: 'Date in India at session start: ' + currentDate + '. Use getCurrentTime to refresh calendar or clock answers.' });
-  if (ride.language === 'kn-IN' || ride.language === 'mr-IN') {
+  if (ride.language === 'hinglish') {
+    systemMessages.push({ role: 'system', content: 'The rider selected Hinglish. For Hindi, Hinglish, or English input, reply in everyday spoken Hinglish: short Hindi grammar mixed with familiar English words, like "आपकी next delivery Preet Vihar Metro Station पर है।" Use Devanagari for Hindi words in the speech input and Latin for English words. The app displays a Roman-script transcript. Follow explicit requests to switch languages and keep handling Kannada, Marathi and unsupported languages.' });
+  } else if (ride.language === 'kn-IN' || ride.language === 'mr-IN') {
     const preferred = ride.language === 'kn-IN' ? 'Kannada' : 'Marathi';
     systemMessages.push({ role: 'system', content: 'The rider selected ' + preferred + '. Reply in ' + preferred + ' for mixed or ambiguous turns. Preserve road names and customer message wording. Follow an explicit request for another language.' });
   }
