@@ -116,6 +116,18 @@ export function money(amount: number) {
   return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(amount);
 }
 
+export function formatDuration(minutes: number) {
+  if (minutes < 60) return `${minutes} min`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m ? `${h} hr ${m} min` : `${h} hr`;
+}
+
+export function formatMeters(meters: number) {
+  const rounded = Math.round(meters / 10) * 10;
+  return rounded < 1000 ? `${rounded} m` : `${(meters / 1000).toFixed(1)} km`;
+}
+
 /** Resolves a trip's display title and secondary drop address, including legacy sample entries. */
 export function tripDisplay(trip: Trip): { title: string; address?: string } {
   const hasInfo = Boolean(trip.customerName?.trim() || trip.area?.trim() || trip.address?.trim() || trip.drop?.trim());

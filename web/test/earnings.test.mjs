@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { earningSummary, parsePayout, tripDisplay } from '../src/data.ts';
+import { earningSummary, formatDuration, formatMeters, parsePayout, tripDisplay } from '../src/data.ts';
 
 test('completed samples appear in earnings history, and missing payouts still count as deliveries', () => {
   const now = new Date('2026-11-30T00:10:00+05:30');
@@ -36,4 +36,13 @@ test('tripDisplay shows customer, area, address, and resolves legacy sample trip
     tripDisplay({ endedAt: 1, payout: 90 }),
     { title: 'Completed delivery', address: undefined },
   );
+});
+
+test('formatDuration and formatMeters format compact route distances and durations', () => {
+  assert.equal(formatDuration(18), '18 min');
+  assert.equal(formatDuration(120), '2 hr');
+  assert.equal(formatDuration(452), '7 hr 32 min');
+  assert.equal(formatMeters(354), '350 m');
+  assert.equal(formatMeters(996), '1.0 km');
+  assert.equal(formatMeters(498000), '498.0 km');
 });

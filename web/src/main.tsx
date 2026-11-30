@@ -6,9 +6,9 @@ import {
   Send, Settings, ShieldCheck, Siren, Sun, Trash2, Wallet, X,
 } from 'lucide-react';
 import {
-  demoOrders, earningSummary, jsonApi, languages, locate, metresBetween, money, parsePayout, prompts, whatsappLink,
-  readDeliveryLog, readStorage, writeStorage, type Capabilities, type DeliveryLog, type Language, type Order, type Point,
-  type Route,
+  demoOrders, earningSummary, formatDuration, formatMeters, jsonApi, languages, locate, metresBetween, money,
+  parsePayout, prompts, whatsappLink, readDeliveryLog, readStorage, writeStorage,
+  type Capabilities, type DeliveryLog, type Language, type Order, type Point, type Route,
 } from './data';
 import { Earnings } from './earnings';
 import { listenOnce, speakPreview, startLiveVoice, type Caption, type VoiceSession } from './voice';
@@ -55,6 +55,8 @@ function App() {
   const [orderError, setOrderError] = useState<{ field: string; message: string }>();
   const [draft, setDraft] = useState<Draft>();
   const [activeRoute, setActiveRoute] = useState<ActiveRoute>();
+  const [showAllSteps, setShowAllSteps] = useState(false);
+  const [nextTurnMeters, setNextTurnMeters] = useState<number>();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [voiceIssue, setVoiceIssue] = useState('');
@@ -193,6 +195,11 @@ function App() {
   }
 
   useEffect(() => {
+    setShowAllSteps(false);
+  }, [activeRoute?.route]);
+
+  useEffect(() => {
+    setNextTurnMeters(undefined);
     if (!activeRoute || !navigator.geolocation) return;
     const { order, route } = activeRoute;
     if (!route.steps[activeRoute.step]) return;
@@ -204,6 +211,7 @@ function App() {
       if (advanced || position.coords.accuracy > 60) return;
       const point = { lat: position.coords.latitude, lng: position.coords.longitude };
       const distance = metresBetween(point, completionPoint);
+      setNextTurnMeters(Math.round(distance));
       closest = Math.min(closest, distance);
       if (distance <= 38) {
         advanced = true;
@@ -650,11 +658,39 @@ function App() {
                   <button className="button secondary" onClick={() => completeOrder(currentOrder)}><Check size={17} />Mark delivered</button>
                 </div>
             </section>}
-            {activeRoute && <section className="panel route-panel" aria-label="Route directions">
-              <div className="panel-title"><div className="section-icon"><Compass size={20} /></div><h2>{activeRoute.route.approximate ? 'Directions to approximate drop' : 'Directions'}</h2><button className="icon-button quiet" onClick={() => setActiveRoute(undefined)} aria-label="Stop navigation"><X size={18} /></button></div>
-              <p className="route-summary">{(remaining(activeRoute.route, activeRoute.step).meters / 1000).toFixed(1)} km · {remaining(activeRoute.route, activeRoute.step).minutes} min</p>
-              <ol>{activeRoute.route.steps.map((step, index) => <li className={index === activeRoute.step ? 'current-step' : ''} key={index}>{step.text}</li>)}</ol>
-            </section>}
+            {activeRoute && (() => {
+              const rem = remaining(activeRoute.route, activeRoute.step);
+              const steps = activeRoute.route.steps;
+              const current = steps[activeRoute.step];
+              const upcoming = steps.slice(activeRoute.step + 1, activeRoute.step + 4);
+              const hiddenCount = Math.max(0, steps.length - (activeRoute.step + 4));
+
+              return <section className="panel route-panel" aria-label="Route directions">
+                <div className="panel-title">
+                  <div className="section-icon"><Compass size={20} /></div>
+                  <div>
+                    <h2>{activeRoute.route.approximate ? 'Approximate directions' : 'Directions'}</h2>
+                    <p className="muted">{formatMeters(rem.meters)} · {formatDuration(rem.minutes)} remaining</p>
+                  </div>
+                  <button className="icon-button quiet" onClick={() => setActiveRoute(undefined)} aria-label="Stop navigation"><X size={18} /></button>
+                </div>
+                {current && <div className="next-turn-hero">
+                  <span className="turn-distance">{nextTurnMeters != null ? `In ${formatMeters(nextTurnMeters)}` : formatMeters(current.meters)}</span>
+                  <strong>{current.text}</strong>
+                </div>}
+                {!showAllSteps ? <>
+                  {upcoming.length > 0 && <ol className="upcoming-steps" start={activeRoute.step + 2}>
+                    {upcoming.map((step, i) => <li key={activeRoute.step + 1 + i}><span className="step-row"><span>{step.text}</span><small>{formatMeters(step.meters)}</small></span></li>)}
+                  </ol>}
+                  {hiddenCount > 0 && <button className="button quiet" onClick={() => setShowAllSteps(true)}>Show all {steps.length - activeRoute.step} remaining turns</button>}
+                </> : <>
+                  <ol className="all-steps" start={activeRoute.step + 1}>
+                    {steps.slice(activeRoute.step).map((step, i) => <li className={i === 0 ? 'current-step' : ''} key={activeRoute.step + i}><span className="step-row"><span>{step.text}</span><small>{formatMeters(step.meters)}</small></span></li>)}
+                  </ol>
+                  <button className="button quiet" onClick={() => setShowAllSteps(false)}>Show fewer turns</button>
+                </>}
+              </section>;
+            })()}
             {draft && <section className="panel draft-panel" aria-label="Message draft">
               <div className="panel-title"><div className="section-icon"><Send size={19} /></div><h2>{draft.kind === 'whatsapp' ? 'WhatsApp' : 'SMS'} to {draft.recipient}</h2></div>
               <p className="draft-copy">{draft.text}</p>
