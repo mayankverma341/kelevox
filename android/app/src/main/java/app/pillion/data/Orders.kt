@@ -113,10 +113,12 @@ class ActiveOrderSource(context: Context) : OrderSource {
 
     fun startDemoOrder() { _demoPending.value = _order.value.isDemo }
 
-    fun completeDemoOrder(rideOrder: Order) {
+    fun completeOrder(rideOrder: Order) {
         _demoPending.value = false
         if (rideOrder.isDemo && _order.value.isDemo) restore()
-        if (rideOrder.isSample && rideOrder.queueId.isNotBlank()) remove(rideOrder.queueId)
+        if (rideOrder.queueId.isNotBlank() && _queue.value.any { it.queueId == rideOrder.queueId }) {
+            remove(rideOrder.queueId)
+        }
     }
 
     fun set(order: Order): Order {

@@ -563,16 +563,14 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
         val completedDemo = demoOrder
         val order = completedDemo ?: repository.orders.order.value
         val demoDuration = _demoVoiceClock.value?.elapsedMs
-        completedDemo?.let(repository.orders::completeDemoOrder)
         val endedAt = System.currentTimeMillis()
         val countedStart = demoDuration?.let { endedAt - it } ?: startedAt
         viewModelScope.launch {
-            if (demoDuration != 0L) {
-                runCatching { repository.recordTrip(countedStart, endedAt, order) }
-                    .onFailure { Log.w(TAG, "Trip not recorded", it) }
-            }
+            val completed = demoDuration == 0L || runCatching { repository.recordTrip(countedStart, endedAt, order) }
+                .onFailure { Log.w(TAG, "Trip not recorded", it) }.isSuccess
+            if (completed) repository.orders.completeOrder(order)
             val events = withContext(Dispatchers.IO) { runCatching { db.safetyEvents(startedAt, endedAt + 1) }.getOrDefault(emptyList()) }
-            val summaryOrder = if (demoDuration == 0L) order.copy(payoutRupees = 0) else order
+            val summaryOrder = if (!completed || demoDuration == 0L) order.copy(payoutRupees = 0) else order
             _tripSummary.value = TripSummary(countedStart, endedAt, summaryOrder, events)
             refreshToday()
             voice.setMicMuted(false)

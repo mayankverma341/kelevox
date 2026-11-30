@@ -64,15 +64,14 @@ export function initialTrips(): Trip[] {
   ).flat().filter(trip => trip.endedAt <= now.getTime());
 }
 
-export function earningSummary(trips: Trip[], now = new Date()) {
-  const midnight = new Date(now);
-  midnight.setHours(0, 0, 0, 0);
-  const yesterday = new Date(midnight);
-  yesterday.setDate(yesterday.getDate() - 1);
-  const week = new Date(midnight);
-  week.setDate(week.getDate() - 6);
+export function earningSummary(trips: Trip[], now = new Date(), includeSamples = false) {
+  const indiaOffset = 330 * 60 * 1000;
+  const day = 24 * 60 * 60 * 1000;
+  const midnight = Math.floor((+now + indiaOffset) / day) * day - indiaOffset;
+  const yesterday = midnight - day;
+  const week = midnight - 6 * day;
   const sum = (start: number, end: number) => {
-    const rows = trips.filter(trip => trip.endedAt >= start && trip.endedAt < end);
+    const rows = trips.filter(trip => (includeSamples || !trip.sample) && trip.endedAt >= start && trip.endedAt < end);
     return { trips: rows.length, earned_rupees: rows.reduce((value, trip) => value + trip.payout, 0), sample: rows.some(trip => trip.sample) };
   };
   const today = sum(+midnight, +now + 1);
@@ -84,11 +83,9 @@ export function earningSummary(trips: Trip[], now = new Date()) {
     today_minus_yesterday_until_this_time_rupees: today.earned_rupees - yesterdaySoFar.earned_rupees,
     last_7_days: sum(+week, +now + 1),
     week: Array.from({ length: 7 }, (_, index) => {
-      const start = new Date(week);
-      start.setDate(start.getDate() + index);
-      const end = new Date(start);
-      end.setDate(end.getDate() + 1);
-      return { day: start.toLocaleDateString('en-IN', { weekday: 'short' }), ...sum(+start, +end) };
+      const start = week + index * day;
+      return { day: new Date(start).toLocaleDateString('en-IN', { weekday: 'short', timeZone: 'Asia/Kolkata' }),
+        ...sum(start, start + day) };
     }),
   };
 }

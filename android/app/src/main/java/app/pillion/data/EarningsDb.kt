@@ -44,8 +44,8 @@ class EarningsDb(context: Context) : SQLiteOpenHelper(context.applicationContext
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
 
-    fun addLiveTrip(startedAt: Long, endedAt: Long, area: String, earnedRupees: Int) {
-        writableDatabase.insert("trips", null, trip(startedAt, endedAt, area, earnedRupees, source = "live"))
+    fun addLiveTrip(startedAt: Long, endedAt: Long, area: String, earnedRupees: Int, demo: Boolean) {
+        writableDatabase.insertOrThrow("trips", null, trip(startedAt, endedAt, area, earnedRupees, source = if (demo) "demo" else "live"))
     }
 
     /** A real safety event (crash detected, SOS sent…), next to the seeded past alerts. Returns its id. */
@@ -64,15 +64,15 @@ class EarningsDb(context: Context) : SQLiteOpenHelper(context.applicationContext
     fun summary(now: Long = System.currentTimeMillis()): JSONObject {
         val todayStart = startOfDay(now)
         val yesterdayStart = startOfDay(now, daysAgo = 1)
-        val today = totals(todayStart, now)
-        val yesterday = totals(yesterdayStart, todayStart)
-        val yesterdaySoFar = totals(yesterdayStart, yesterdayStart + (now - todayStart))
+        val today = totals(todayStart, now + 1, realOnly = true)
+        val yesterday = totals(yesterdayStart, todayStart, realOnly = true)
+        val yesterdaySoFar = totals(yesterdayStart, yesterdayStart + (now - todayStart) + 1, realOnly = true)
         return JSONObject()
             .put("today", today.toJson())
             .put("yesterday_full_day", yesterday.toJson())
             .put("yesterday_until_this_time", yesterdaySoFar.toJson())
             .put("today_minus_yesterday_until_this_time_rupees", today.rupees - yesterdaySoFar.rupees)
-            .put("last_7_days", totals(startOfDay(now, daysAgo = 6), now).toJson())
+            .put("last_7_days", totals(startOfDay(now, daysAgo = 6), now + 1, realOnly = true).toJson())
     }
 
     data class DayTotal(val dayStart: Long, val trips: Int, val rupees: Int)
@@ -90,7 +90,7 @@ class EarningsDb(context: Context) : SQLiteOpenHelper(context.applicationContext
         ).use { cursor ->
             buildList {
                 while (cursor.moveToNext()) {
-                    add(Trip(cursor.getLong(0), cursor.getLong(1), cursor.getString(2), cursor.getInt(3), cursor.getString(4) == "seed"))
+                    add(Trip(cursor.getLong(0), cursor.getLong(1), cursor.getString(2), cursor.getInt(3), cursor.getString(4) != "live"))
                 }
             }
         }
@@ -111,7 +111,7 @@ class EarningsDb(context: Context) : SQLiteOpenHelper(context.applicationContext
     /** Whether any seeded (demo) trips fall in [from, to): the Earnings screen says so. */
     fun hasSeededTrips(from: Long, to: Long): Boolean =
         readableDatabase.rawQuery(
-            "SELECT 1 FROM trips WHERE source = 'seed' AND ended_at >= ? AND ended_at < ? LIMIT 1",
+            "SELECT 1 FROM trips WHERE source != 'live' AND ended_at >= ? AND ended_at < ? LIMIT 1",
             arrayOf(from.toString(), to.toString()),
         ).use { it.moveToFirst() }
 
@@ -127,9 +127,10 @@ class EarningsDb(context: Context) : SQLiteOpenHelper(context.applicationContext
         fun toJson(): JSONObject = JSONObject().put("trips", trips).put("earned_rupees", rupees)
     }
 
-    private fun totals(from: Long, to: Long): Totals =
+    private fun totals(from: Long, to: Long, realOnly: Boolean = false): Totals =
         readableDatabase.rawQuery(
-            "SELECT COUNT(*), COALESCE(SUM(earned_rupees), 0) FROM trips WHERE ended_at >= ? AND ended_at < ?",
+            "SELECT COUNT(*), COALESCE(SUM(earned_rupees), 0) FROM trips WHERE ended_at >= ? AND ended_at < ?" +
+                if (realOnly) " AND source = 'live'" else "",
             arrayOf(from.toString(), to.toString()),
         ).use { cursor ->
             cursor.moveToFirst()
@@ -177,7 +178,7 @@ class EarningsDb(context: Context) : SQLiteOpenHelper(context.applicationContext
         put("source", source)
     }
 
-    private fun startOfDay(time: Long, daysAgo: Int = 0): Long = Calendar.getInstance().run {
+    private fun startOfDay(time: Long, daysAgo: Int = 0): Long = Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Kolkata")).run {
         timeInMillis = time
         add(Calendar.DAY_OF_YEAR, -daysAgo)
         set(Calendar.HOUR_OF_DAY, 0)

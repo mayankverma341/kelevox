@@ -84,6 +84,13 @@ class IncomingCallsTest {
     )
 
     @Test
+    fun `automatic call control requires a complete short reply`() {
+        assertEquals(CallReply.Answer, CallReplies.classifyDirect("Yes, answer it"))
+        assertEquals(CallReply.Decline, CallReplies.classifyDirect("Not now"))
+        assertEquals(CallReply.Unclear, CallReplies.classifyDirect("Yes, send the delivery message"))
+    }
+
+    @Test
     fun `the phone's own question is never read as the rider's answer`() {
         val callers = listOf(
             Caller(CallerKind.Customer, "Rahul"), Caller(CallerKind.Customer), Caller(CallerKind.EmergencyContact, "Mummy"),

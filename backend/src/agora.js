@@ -111,11 +111,15 @@ function buildAgent(ride, resumed) {
 
 function buildLlm(ride, resumed) {
   const systemMessages = [{ role: 'system', content: SYSTEM_PROMPT }];
+  const currentDate = new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+  }).format();
+  systemMessages.push({ role: 'system', content: 'Date in India at session start: ' + currentDate + '. Use getCurrentTime to refresh calendar or clock answers.' });
   if (ride.language === 'kn-IN' || ride.language === 'mr-IN') {
     const preferred = ride.language === 'kn-IN' ? 'Kannada' : 'Marathi';
     systemMessages.push({ role: 'system', content: 'The rider selected ' + preferred + '. Reply in ' + preferred + ' for mixed or ambiguous turns. Preserve road names and customer message wording. Follow an explicit request for another language.' });
   }
-  if (ride.platform === 'web') systemMessages.push({ role: 'system', content: 'This rider is on the browser. Use prepareSms for texts or prepareWhatsApp for explicit WhatsApp, then confirmPendingAction on clear approval or cancellation. An approved draft can be copied for SMS or opened in WhatsApp and sent there. Phone calls, direct SIM SMS and emergency SOS are available on Android.' });
+  if (ride.platform === 'web') systemMessages.push({ role: 'system', content: 'This rider is on the browser. Use prepareSms for texts or prepareWhatsApp for explicit WhatsApp, then confirmPendingAction on clear approval or cancellation. An approved draft can be copied for SMS or opened in WhatsApp and sent there. Phone calls, direct SIM SMS, hands-free WhatsApp, and emergency SOS are available on Android.' });
   if (config.callAnswer.enabled && ride.platform === 'android') systemMessages.push({ role: 'system', content: CALL_RULES });
   if (resumed) systemMessages.push({ role: 'system', content: RESUMED_CONTEXT });
   const common = {

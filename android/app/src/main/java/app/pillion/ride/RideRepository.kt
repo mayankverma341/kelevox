@@ -13,6 +13,8 @@ import app.pillion.device.DeviceActions
 import app.pillion.device.RiderLocation
 import app.pillion.device.RidePermission
 import app.pillion.device.CallState
+import app.pillion.device.CallReplies
+import app.pillion.device.CallReply
 import app.pillion.device.Caller
 import app.pillion.device.callQuestion
 import app.pillion.device.callState
@@ -189,8 +191,17 @@ class RideRepository(
                 if (ringingSinceMs > 0L) {
                     val now = System.currentTimeMillis()
                     val deaf = now < callDeafUntilMs
-                    if (!deaf) callReply = turn.text to now
-                    Log.i(CALL_TAG, "Transcript while ringing, ${now - ringingSinceMs} ms in${if (deaf) " (phone was speaking: ignored)" else ""}" + if (BuildConfig.DEBUG) ": ${turn.text}" else "")
+                    if (!deaf && canAskAboutCall(ride)) {
+                        callReply = turn.text to now
+                        val choice = CallReplies.classifyDirect(turn.text)
+                        if (choice != CallReply.Unclear) {
+                            val args = JSONObject().put("action", if (choice == CallReply.Answer) "answer" else "decline")
+                            val result = actions.handle(JSONObject().put("action", "call_answer").put("args", args))
+                            val state = result.optJSONObject("data")?.optString("status")
+                            if (state == "declined") voice.showActionLine("Call declined", failed = false)
+                        }
+                    }
+                    Log.i(CALL_TAG, "Transcript received while ringing (prompt active=$deaf)")
                 }
                 launch {
                     runCatching { api.postTurn(ride.rideToken, turn.turnId, turn.text) }
@@ -254,6 +265,7 @@ class RideRepository(
                         ringing = true
                         ringingSinceMs = System.currentTimeMillis()
                         askWhileRinging = canAskAboutCall(ride)
+                        if (askWhileRinging) callDeafUntilMs = Long.MAX_VALUE
                         Log.i(CALL_TAG, "Ringing: ${if (askWhileRinging) "Pillion asks the rider" else "Pillion steps aside"}")
                         if (askWhileRinging) {
                             ask = launch {
@@ -270,6 +282,7 @@ class RideRepository(
                 }
                 CallState.Offhook -> {
                     ask?.cancel()
+                    if (asked && !answered) voice.showActionLine("Call connected", failed = false)
                     answered = asked
                 }
                 CallState.Idle -> {
@@ -306,6 +319,7 @@ class RideRepository(
     /** Who is calling, decided on the phone: by kind and name, never the number. */
     private fun ringingEvent(caller: Caller, orderActive: Boolean) = JSONObject()
         .put("state", "ringing")
+        .put("local_prompt", true)
         .put("caller", caller.kind.wireName)
         .put("order_active", orderActive)
         .apply { caller.name?.let { put("name", it) } }
@@ -397,7 +411,7 @@ class RideRepository(
 
     /** Adds the finished ride to the trip history, paid at the active order's payout (seeded for now). */
     suspend fun recordTrip(startedAt: Long, endedAt: Long, order: Order) = withContext(Dispatchers.IO) {
-        earnings.addLiveTrip(startedAt, endedAt, order.dropArea, order.payoutRupees)
+        earnings.addLiveTrip(startedAt, endedAt, order.dropArea, order.payoutRupees, order.isDemo || order.isSample)
     }
 
     /** English subtitle for a Hindi line; throws if the server or Sarvam can't. */

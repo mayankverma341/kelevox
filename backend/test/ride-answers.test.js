@@ -28,6 +28,9 @@ test('the clock tool uses Indian time and retains Gujarati when giving a languag
     const response = await runTool(ride, 'getCurrentTime', {});
     assert.equal(response.body.timezone, 'India Standard Time');
     assert.match(response.body.time, /\d{1,2}:\d{2}/);
+    const month = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', month: 'long' }).format();
+    assert.equal(response.body.month, month);
+    assert.match(response.body.date, new RegExp(month));
     assert.match(replyLanguage({ text: 'કેમ છો?', at: Date.now() }, 'hinglish'), /^Gujarati/);
     assert.equal(replyLanguage({ text: 'किती वाजले?', at: Date.now() }, 'mr-IN'), 'Marathi');
   } finally {

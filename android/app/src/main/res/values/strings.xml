@@ -148,6 +148,9 @@
     <string name="settings_subtitles_switch">Show English under Hindi lines</string>
     <string name="settings_subtitles_note">Translated by Sarvam through the Kelevox server. Off saves those calls; the voice is unchanged.</string>
     <string name="settings_calls">Calls while riding</string>
+    <string name="whatsapp_hands_free">Hands-free WhatsApp</string>
+    <string name="whatsapp_accessibility_description">Allow Kelevox to tap Send in WhatsApp after you approve a specific message by voice. It checks the displayed number and the complete draft while your phone is unlocked.</string>
+    <string name="whatsapp_accessibility_open">Open Accessibility Settings</string>
     <string name="settings_calls_switch">Answer calls by voice</string>
     <string name="settings_calls_note">Kelevox says who is calling (your customer, an emergency contact or an unknown number) and answers or declines when you say so. Needs call permissions; the number stays on this phone.</string>
     <string name="settings_calls_denied">Call permissions are off, so this stays off. Allow them in Android settings → Apps → Kelevox → Permissions.</string>

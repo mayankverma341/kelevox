@@ -59,6 +59,7 @@ function App() {
   const [notice, setNotice] = useState('');
   const [elapsed, setElapsed] = useState(0);
   const launchStarted = useRef(0);
+  const rideOrderId = useRef<string>(undefined);
   const breakReminder = useRef(false);
   const session = useRef<VoiceSession>(undefined);
   const connecting = useRef(false);
@@ -67,9 +68,10 @@ function App() {
   const currentOrder = orders.find(order => order.id === selected) ?? orders[0];
   const draftLink = draft?.kind === 'whatsapp' && draft.orderRef === currentOrder?.id && !currentOrder?.sample
     ? whatsappLink(currentOrder?.customerPhone, draft.text) : undefined;
-  const summary = earningSummary(trips);
-  const context = useRef({ currentOrder, orders, summary, captions, activeRoute });
-  context.current = { currentOrder, orders, summary, captions, activeRoute };
+  const rideSummary = earningSummary(trips);
+  const summary = sessionMode === 'preview' ? earningSummary(trips, new Date(), true) : rideSummary;
+  const context = useRef({ currentOrder, orders, summary: rideSummary, captions, activeRoute });
+  context.current = { currentOrder, orders, summary: rideSummary, captions, activeRoute };
   const pendingReroute = useRef(0);
   const active = sessionMode === 'preview' || sessionMode === 'live';
 
@@ -205,15 +207,17 @@ function App() {
           'mr-IN': remaining + ' डिलिव्हरी बाकी आहेत.',
         };
         respond((local[language] ?? remaining + (remaining === 1 ? ' delivery' : ' deliveries') + ' pending.') + (brief ? ' ' + brief + '.' : ''));
-      } else if (/earn|kamay|kama[iy]|कमाई|कमाया|कमाव|ಗಳಿಸಿ|ಗಳಿಕೆ/i.test(words)) {
-        const amount = summary.today.earned_rupees;
+      } else if (/earn|completed (?:rides|deliveries)|how many rides|kamay|kama[iy]|कमाई|कमाया|कमाव|ಗಳಿಸಿ|ಗಳಿಕೆ/i.test(words)) {
+        const yesterday = /yesterday|कल|काल/i.test(words);
+        const totals = yesterday ? summary.yesterday_full_day : summary.today;
+        const amount = totals.earned_rupees;
         const local: Partial<Record<Language, string>> = {
           'hi-IN': 'आज की कमाई ' + amount + ' रुपये।',
           hinglish: 'आज ' + amount + ' रुपये कमाए।',
           'kn-IN': 'ಇಂದಿನ ಗಳಿಕೆ ' + amount + ' ರೂಪಾಯಿ.',
           'mr-IN': 'आजची कमाई ' + amount + ' रुपये.',
         };
-        respond((local[language] ?? 'Today you have ' + money(amount) + ' across ' + summary.today.trips + ' rides.') + (summary.today.sample ? ' Includes sample trips.' : ''));
+        respond(((yesterday ? undefined : local[language]) ?? (yesterday ? 'Yesterday' : 'Today') + ' you recorded ' + money(amount) + ' across ' + totals.trips + ' rides.') + (totals.sample ? ' Includes sample trips.' : ''));
       } else if (/sms|text|message|whatsapp|bhejo|भेजो|मेसेज|संदेश|ಸಂದೇಶ/i.test(words)) {
         if (!currentOrder) return respond('Add a delivery before drafting a message.');
         const text = phrase.match(/(?:that|ki|कि|saying|बोलो)\s+(.+)/iu)?.[1] ?? phrase.match(/[:“"]\s*(.+?)["”]?$/)?.[1];
@@ -229,6 +233,9 @@ function App() {
       } else if (/^(?:where(?:'s| is) (?:my |the )?)?(?:next (?:stop|drop)|नेक्स्ट (?:स्टॉप|टॉप|ड्रॉप)(?: कहां पर है)?)[?. ]*$/iu.test(words)) {
         if (!currentOrder) return respond('Add a delivery to check the next stop.');
         respond('Your next drop is ' + (currentOrder.area || currentOrder.address) + '.');
+      } else if (/\b(?:date|month|weekday|year|day of the week)\b|तारीख|कौन सा महीना|कौन सा दिन|वर्ष/iu.test(words)) {
+        const date = new Date().toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+        respond(date + ' in India.');
       } else if (/^(?:what(?:'s| is) the (?:current )?time|what time is it|current time|समय क्या है|कितने बजे हैं)[?. ]*$/iu.test(words)) {
         respond(new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' }) + ' India Standard Time.');
       } else if (/next|drop|eta|how far|kitna|दूर|ದೂರ|नेक्स्ट|स्टॉप|ड्रॉप|टॉप|ऐस्टीमेटेड|डिलीवरी|how long|time/i.test(words)) {
@@ -334,6 +341,7 @@ function App() {
     setLines([]);
     setNotice('');
     launchStarted.current = Date.now();
+    rideOrderId.current = currentOrder?.id;
     breakReminder.current = false;
     setElapsed(0);
     setSessionMode('connecting');
@@ -366,8 +374,10 @@ function App() {
   }
 
   function endRide() {
-    if (currentOrder?.sample) completeOrder(currentOrder);
+    const completed = orders.find(order => order.id === rideOrderId.current);
+    if (completed && (sessionMode === 'live' || completed.sample)) completeOrder(completed);
     else setNotice(sessionMode === 'live' ? 'Ride ended.' : 'Preview ended.');
+    rideOrderId.current = undefined;
     void session.current?.stop();
     session.current = undefined;
     setSessionMode('idle');
@@ -384,6 +394,7 @@ function App() {
     setStatus('Preview');
     setNotice('Browser preview uses your browser’s speech recognition and voice.');
     launchStarted.current = Date.now();
+    rideOrderId.current = currentOrder?.id;
     setElapsed(0);
   }
 
@@ -413,6 +424,7 @@ function App() {
     const order = { id: crypto.randomUUID(), name, address, area, payout, customerPhone };
     setOrders(current => [...current, order]);
     setSelected(order.id);
+    if (active) rideOrderId.current = order.id;
     setShowForm(false);
     setScanned(undefined);
     setNotice('Delivery added.');
@@ -420,6 +432,7 @@ function App() {
   }
 
   function removeOrder(order: Order) {
+    if (rideOrderId.current === order.id) rideOrderId.current = undefined;
     setOrders(current => current.filter(item => item.id !== order.id));
     if (activeRoute?.order.id === order.id) setActiveRoute(undefined);
     if (draft?.recipient === order.name) setDraft(undefined);
@@ -508,7 +521,7 @@ function App() {
               {orders.length === 0 && <div className="empty">Your delivery queue is empty.</div>}
               <ul className="queue">
                 {orders.map((order, index) => <li key={order.id}>
-                  <button className={'queue-order ' + (currentOrder?.id === order.id ? 'selected' : '')} onClick={() => { setSelected(order.id); if (activeRoute?.order.id !== order.id) setActiveRoute(undefined); if (draft?.orderRef !== order.id) setDraft(undefined); }} aria-pressed={currentOrder?.id === order.id}>
+                  <button className={'queue-order ' + (currentOrder?.id === order.id ? 'selected' : '')} onClick={() => { setSelected(order.id); if (active) rideOrderId.current = order.id; if (activeRoute?.order.id !== order.id) setActiveRoute(undefined); if (draft?.orderRef !== order.id) setDraft(undefined); }} aria-pressed={currentOrder?.id === order.id}>
                     <span className="queue-index">{index + 1}</span><span><strong>{order.name}</strong><small>{order.area || order.address}</small></span><ChevronRight className="chevron" size={18} />
                   </button>
                   <div className="row-utilities">

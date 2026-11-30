@@ -383,7 +383,15 @@ class SafetyMonitor(
         sosLink = runCatching { liveGuardian?.newLink(name) }.getOrNull()
         val text = SosMessages.first(name, reason, System.currentTimeMillis(), fix, sosLink)
         val results = sendToAll(list, trackDelivery = true) { text }
-        updateSos { it.copy(contacts = list.mapIndexed { i, c -> ContactStatus(c, if (results[i]) DeliveryStatus.Sent else DeliveryStatus.Failed) }) }
+        updateSos { sos ->
+            sos.copy(contacts = sos.contacts.mapIndexed { i, contact ->
+                when {
+                    !results[i] -> contact.copy(status = DeliveryStatus.Failed)
+                    contact.status == DeliveryStatus.Sending -> contact.copy(status = DeliveryStatus.Sent)
+                    else -> contact
+                }
+            })
+        }
 
         val sent = results.count { it }
         sosLogId = db.addSafetyEvent(if (sent > 0) KIND_SOS_SENT else KIND_SOS_FAILED, sosNote(why))
@@ -463,7 +471,7 @@ class SafetyMonitor(
     private fun onDelivery(contact: EmergencyContact, delivered: Boolean) {
         updateSos { sos ->
             sos.copy(contacts = sos.contacts.map {
-                if (it.contact == contact && it.status == DeliveryStatus.Sent) {
+                if (it.contact == contact && (it.status == DeliveryStatus.Sending || it.status == DeliveryStatus.Sent)) {
                     it.copy(status = if (delivered) DeliveryStatus.Delivered else DeliveryStatus.NotDelivered)
                 } else {
                     it

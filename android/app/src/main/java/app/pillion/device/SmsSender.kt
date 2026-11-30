@@ -46,12 +46,14 @@ class SmsSender(context: Context) {
     private suspend fun sendAndAwaitResult(number: String, message: String, onDelivery: (Boolean) -> Unit): Boolean =
         suspendCancellableCoroutine { continuation ->
             val action = "${appContext.packageName}.SMS_SENT.${UUID.randomUUID()}"
+            var remainingParts = 1
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
-                    runCatching { appContext.unregisterReceiver(this) }
                     Log.i(TAG, "SMS to …${number.takeLast(4)}: sent result $resultCode (OK = ${Activity.RESULT_OK})")
-                    // A long message arrives in parts; the first result decides.
-                    if (continuation.isActive) continuation.resume(resultCode == Activity.RESULT_OK)
+                    val accepted = resultCode == Activity.RESULT_OK
+                    if (accepted && --remainingParts > 0) return
+                    runCatching { appContext.unregisterReceiver(this) }
+                    if (continuation.isActive) continuation.resume(accepted)
                 }
             }
             ContextCompat.registerReceiver(appContext, receiver, IntentFilter(action), ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -63,7 +65,9 @@ class SmsSender(context: Context) {
             try {
                 val sms = smsManager()
                 val parts = sms.divideMessage(message)
-                val deliveryIntent = watchDelivery(onDelivery)
+                require(parts.isNotEmpty())
+                remainingParts = parts.size
+                val deliveryIntent = watchDelivery(parts.size, onDelivery)
                 if (parts.size == 1) {
                     sms.sendTextMessage(number, null, message, sentIntent, deliveryIntent)
                 } else {
@@ -79,15 +83,17 @@ class SmsSender(context: Context) {
             }
         }
 
-    /** Listens for the carrier's delivery report of one SMS and passes the outcome on. */
-    private fun watchDelivery(onDelivery: (Boolean) -> Unit): PendingIntent {
+    /** Combines the carrier's delivery reports for all parts of one SMS. */
+    private fun watchDelivery(partCount: Int, onDelivery: (Boolean) -> Unit): PendingIntent {
         val action = "${appContext.packageName}.SMS_DELIVERED.${UUID.randomUUID()}"
+        var remainingParts = partCount
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 val status = deliveryStatus(intent)
                 Log.i(TAG, "SMS delivery report: status=$status")
                 // 0x00–0x1F delivered, 0x20–0x3F carrier still trying, 0x40+ failed (3GPP TS 23.040).
                 if (status == null || status in 0x20..0x3F) return
+                if (status < 0x20 && --remainingParts > 0) return
                 runCatching { appContext.unregisterReceiver(this) }
                 onDelivery(status < 0x20)
             }

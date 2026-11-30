@@ -1,11 +1,8 @@
 package app.pillion.device
 
 import android.Manifest
-import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.util.Log
 import androidx.core.content.ContextCompat
 import app.pillion.data.DropLocation
@@ -59,6 +56,7 @@ class DeviceActions(
     private val location = RiderLocation(appContext)
     private val sms = SmsSender(appContext)
     private var orderIdentity: Pair<Order, String>? = null
+    private var handledCall: Pair<Long, String>? = null
 
     /** Handles one `pillion.request`; returns the body for POST /ride/device-result. */
     suspend fun handle(request: JSONObject): JSONObject {
@@ -152,6 +150,7 @@ class DeviceActions(
     private suspend fun sendSms(args: JSONObject?): JSONObject {
         val message = args?.optString("message").orEmpty()
         if (message.isBlank()) throw DeviceActionException("message_missing")
+        if (!canContact()) throw DeviceActionException("call_or_safety_active")
         if (!sms.hasPermission()) throw DeviceActionException("permission_denied", RidePermission.Sms)
         val order = orders.activeOrder() ?: throw DeviceActionException("no_active_order")
         if (args?.optString("order_ref") != referenceFor(order)) throw DeviceActionException("draft_order_changed")
@@ -162,29 +161,28 @@ class DeviceActions(
     }
 
     private suspend fun openWhatsApp(args: JSONObject?): JSONObject {
-        val order = orders.activeOrder() ?: throw DeviceActionException("no_active_order")
-        if (args == null || args.optString("order_ref") != referenceFor(order)) {
-            throw DeviceActionException("draft_order_changed")
+        if (!canContact()) throw DeviceActionException("call_or_safety_active")
+        val spoken = args?.optString("number").orEmpty()
+        val number = if (spoken.isBlank()) whatsappRecipient(args) else {
+            if (!spoken.matches(Regex("[1-9][0-9]{9,14}"))) throw DeviceActionException("invalid_phone_number")
+            spoken
         }
-        val message = args.optString("message")
+        val message = args?.optString("message").orEmpty()
         if (message.isBlank()) throw DeviceActionException("message_missing")
+        val status = WhatsAppSend.open(appContext, number, message, args?.optString("mode") == "auto_send", ::canContact)
+        return JSONObject().put("status", status)
+    }
+
+    private fun whatsappRecipient(args: JSONObject?): String {
+        val order = orders.activeOrder() ?: throw DeviceActionException("no_active_order")
+        if (args?.optString("order_ref") != referenceFor(order)) throw DeviceActionException("draft_order_changed")
         val phone = customerNumber(order)
-        val number = when {
+        return when {
             phone.matches(Regex("[6-9][0-9]{9}")) -> "91" + phone
             phone.matches(Regex("\\+[1-9][0-9]{7,14}")) -> phone.drop(1)
             phone.matches(Regex("91[6-9][0-9]{9}")) -> phone
             else -> throw DeviceActionException("no_customer_number")
         }
-        val uri = Uri.parse("https://wa.me/" + number).buildUpon()
-            .appendQueryParameter("text", message).build()
-        try {
-            withContext(Dispatchers.Main) {
-                appContext.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            }
-        } catch (_: ActivityNotFoundException) {
-            throw DeviceActionException("whatsapp_unavailable")
-        }
-        return JSONObject().put("status", "whatsapp_draft_opened")
     }
 
     /**
@@ -202,17 +200,24 @@ class DeviceActions(
     }
 
     private fun placeCall(args: JSONObject?): JSONObject {
+        if (!canContact()) throw DeviceActionException("call_or_safety_active")
         if (!granted(Manifest.permission.CALL_PHONE)) throw DeviceActionException("permission_denied", RidePermission.Call)
-        val order = orders.activeOrder() ?: throw DeviceActionException("no_active_order")
-        if (args?.optString("order_ref") != referenceFor(order)) throw DeviceActionException("draft_order_changed")
-        val number = customerNumber(order)
+        val spoken = args?.optString("number").orEmpty()
+        val number = if (spoken.isNotEmpty()) {
+            if (!spoken.matches(Regex("\\+[1-9][0-9]{9,14}"))) throw DeviceActionException("invalid_phone_number")
+            spoken
+        } else {
+            val order = orders.activeOrder() ?: throw DeviceActionException("no_active_order")
+            if (args?.optString("order_ref") != referenceFor(order)) throw DeviceActionException("draft_order_changed")
+            customerNumber(order)
+        }
         val placed = try {
             startPhoneCall(appContext, number)
         } catch (_: SecurityException) {
             throw DeviceActionException("permission_denied", RidePermission.Call)
         }
         if (!placed) throw DeviceActionException("call_failed")
-        return JSONObject().put("status", "calling").put("customer_name", order.customerName)
+        return JSONObject().put("status", "calling")
     }
 
     /**
@@ -227,6 +232,7 @@ class DeviceActions(
         }
         val ringingSince = ringingSinceMs()
         if (ringingSince == 0L) throw DeviceActionException("call_not_ringing")
+        handledCall?.takeIf { it.first == ringingSince }?.let { return JSONObject().put("status", it.second) }
         if (safety.state.value != SafetyState.Idle) throw DeviceActionException("safety_alert_active")
         if (!granted(Manifest.permission.ANSWER_PHONE_CALLS)) throw DeviceActionException("permission_denied")
         val (text, at) = lastRiderTurn() ?: (null to 0L)
@@ -242,7 +248,9 @@ class DeviceActions(
             throw DeviceActionException("permission_denied")
         }
         if (!done) throw DeviceActionException("call_control_failed")
-        return JSONObject().put("status", if (answer) "answered" else "declined")
+        val state = if (answer) "answered" else "declined"
+        handledCall = ringingSince to state
+        return JSONObject().put("status", state)
     }
 
     private fun customerNumber(order: Order): String =
@@ -251,6 +259,8 @@ class DeviceActions(
 
     private fun granted(permission: String) =
         ContextCompat.checkSelfPermission(appContext, permission) == PackageManager.PERMISSION_GRANTED
+
+    private fun canContact() = ringingSinceMs() == 0L && safety.state.value == SafetyState.Idle
 
     private companion object {
         const val TAG = "DeviceActions"

@@ -4,6 +4,7 @@ import { classifyTurn, JevSkipped } from './jev.js';
 import { geocodeAddress, MapsError, PLACE_CATEGORIES, placesNear, routeTo } from './maps/index.js';
 import { askPhone, notifyRider, PhoneError, prefetch, takePrefetched } from './rides.js';
 import { weatherAt, WeatherError } from './weather.js';
+import { setTimeout as delay } from 'node:timers/promises';
 
 // Pillion's actions, exposed to the LLM as Agora ConvoAI custom tools (llm.tools). Agora's cloud
 // calls POST {PUBLIC_BASE_URL}/tools/<name>; anything that needs the phone (GPS, earnings, SMS,
@@ -20,8 +21,6 @@ class ToolError extends Error {
 }
 
 const PENDING_ACTION_TTL_MS = 60_000;
-// Jev must put at least this probability on "yes" before an SMS goes out or a call is placed.
-const CONFIRM_MIN_YES = 0.8;
 
 /** Tool declarations for the agent's `llm.tools`. */
 export function toolDefinitions(platform = 'android') {
@@ -66,7 +65,7 @@ export function toolDefinitions(platform = 'android') {
     ),
     tool('getPendingDeliveries', 'Count the queued deliveries and read the next few stops in their saved order.'),
     tool('getActiveDelivery', 'Read the name on the current delivery. Use when asked who the current customer is or who the rider is delivering to.'),
-    tool('getCurrentTime', 'Get the current clock time in India. Use for what time is it now, never for a delivery ETA.'),
+    tool('getCurrentTime', 'Get the current date, weekday, month, year and clock time in India. Use for calendar and time questions.'),
     tool('getCurrentLocation', 'Get the rider’s current or last known location and its accuracy. Use for where am I or exact location, never answer with an ETA.', {}, 18_000),
     tool(
       'controlNavigation',
@@ -108,13 +107,23 @@ export function toolDefinitions(platform = 'android') {
     ),
     tool(
       'prepareWhatsApp',
-      "Drafts and speaks the exact WhatsApp message to the current order's customer. Use when the rider explicitly asks for WhatsApp. It waits for approval.",
+      "Reads back a WhatsApp message to the current order's customer and offers draft or direct send.",
       { message: { type: 'string', description: 'The full exact text in the rider’s intended language.' } },
       18_000,
     ),
     ...(platform === 'android' ? [tool(
+      'prepareWhatsAppNumber',
+      'Reads back a WhatsApp message to a complete phone number the rider just said. Use this when the rider gives a number instead of the current customer.',
+      { message: { type: 'string', description: 'The full exact text in the rider’s intended language.' } },
+      18_000,
+    ), tool(
       'prepareCall',
       "Prepares a phone call to the current order's customer. Calls nobody: returns the customer's name so you can ask the rider to confirm.",
+      {},
+      8000,
+    ), tool(
+      'prepareNumberCall',
+      'Prepares a call to a phone number the rider just said. Use this instead of prepareCall for a spoken number, even without a delivery. The tool reads back the digits and asks for approval.',
       {},
       8000,
     ), tool(
@@ -125,7 +134,7 @@ export function toolDefinitions(platform = 'android') {
     )] : []),
     tool(
       'confirmPendingAction',
-      'After asking the rider to confirm a prepared message or call, use yes only for clear approval and no for refusal. Report the actual result.',
+      'Use after a prepared message or call. Choose yes for clear approval, including a choice to open the WhatsApp draft or send directly. Choose no for a clear refusal. The server interprets delivery mode from their words.',
       { answer: { type: 'string', enum: ['yes', 'no'] } },
       20_000,
     ),
@@ -141,9 +150,12 @@ const handlers = {
     if (action !== 'answer' && action !== 'decline') throw new ToolError(400, 'action_missing');
     ctx.label = 'Call';
     if (!ride.incomingCall) throw new ToolError(409, 'no_incoming_call');
-    await askPhone(ride, 'call_answer', { action }, 6000);
+    const call = ride.incomingCall;
+    const result = await askPhone(ride, 'call_answer', { action }, 6000);
     ride.incomingCall = null;
-    return { body: { status: action === 'answer' ? 'answered' : 'declined' }, line: action === 'answer' ? '✓ Call answered' : '✓ Call declined' };
+    const declined = (result.status ?? (action === 'answer' ? 'answered' : 'declined')) === 'declined';
+    return { body: { status: declined ? 'declined' : 'call_pickup_requested' },
+      line: call.localPrompt ? null : declined ? 'Call declined' : 'Call pickup requested' };
   },
 
   // The phone runs the SOS itself (countdown, SMS over the SIM, speaking the result); this only
@@ -171,8 +183,15 @@ const handlers = {
   },
 
   async getCurrentTime() {
-    const time = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true });
-    return { body: { time: time.format(new Date()), timezone: 'India Standard Time' }, line: null };
+    const now = new Date();
+    const format = (options) => new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', ...options }).format(now);
+    return { body: {
+      time: format({ hour: 'numeric', minute: '2-digit', hour12: true }),
+      date: format({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
+      month: format({ month: 'long' }),
+      year: format({ year: 'numeric' }),
+      timezone: 'India Standard Time',
+    }, line: null };
   },
 
   async getCurrentLocation(ctx) {
@@ -226,18 +245,33 @@ const handlers = {
     return handlers.prepareSms(ctx, { message }, 'whatsapp');
   },
 
-  async prepareSms(ctx, { message }, kind = 'sms') {
+  async prepareWhatsAppNumber(ctx, { message }) {
+    if (ctx.ride.platform !== 'android') throw new ToolError(403, 'android_only');
+    const existing = await reuseApproval(ctx, 'whatsapp');
+    if (existing) return existing;
+    return handlers.prepareSms(ctx, { message }, 'whatsapp', await recentPhoneNumber(ctx.ride));
+  },
+
+  async prepareSms(ctx, { message }, kind = 'sms', number) {
     const text = String(message ?? '').trim();
     if (!text) throw new ToolError(400, 'message_missing');
     if (text.length > 300) throw new ToolError(400, 'message_too_long');
     const { ride } = ctx;
     const label = kind === 'whatsapp' ? 'WhatsApp' : 'SMS';
+    const existing = await reuseApproval(ctx, kind);
+    if (existing) return existing;
+    if (ride.pendingAction?.kind === kind && ride.pendingAction.message === text && ride.pendingAction.number === number &&
+        Date.now() - ride.pendingAction.at < PENDING_ACTION_TTL_MS) {
+      return { body: { status: 'readback_queued_awaiting_approval' }, line: null };
+    }
     // An edit invalidates the previous draft before any provider or device call.
     const version = (ride.draftVersion ?? 0) + 1;
     ride.draftVersion = version;
     ride.pendingAction = null;
-    const order = await prefetchedOr(ctx, 'order', () => askPhone(ride, 'order'));
-    const name = String(order.customer_name ?? '').trim().split(/\s+/)[0];
+    const order = number ? { customer_name: 'number ending ' + number.slice(-4) }
+      : await prefetchedOr(ctx, 'order', () => askPhone(ride, 'order'));
+    if (ride.platform === 'android' && order.sample_order) throw new ToolError(409, 'sample_order');
+    const name = number ? order.customer_name : String(order.customer_name ?? '').trim().split(/\s+/)[0];
     if (!name) throw new ToolError(409, 'no_active_order');
     const readback = smsReadback(ride.language, name, text, ride.platform, kind);
     if (Buffer.byteLength(readback) > 500) throw new ToolError(400, 'message_too_long');
@@ -249,7 +283,7 @@ const handlers = {
       throw new ToolError(424, 'sms_readback_unavailable');
     }
     if (ride.draftVersion !== version) throw new ToolError(409, 'draft_changed');
-    ride.pendingAction = { kind, message: text, customerName: name, orderRef: order.order_ref, at: Date.now() };
+    ride.pendingAction = { kind, number, message: text, customerName: name, orderRef: order.order_ref, at: Date.now() };
     if (ride.platform === 'web') void askPhone(ride, 'show_sms_draft', { name, text, kind, order_ref: order.order_ref }, 2500).catch(() => {});
     return {
       body: { status: 'readback_queued_awaiting_approval', customer_name: name, message: text },
@@ -259,6 +293,12 @@ const handlers = {
 
   async prepareCall(ctx) {
     const { ride } = ctx;
+    if (ride.platform !== 'android') throw new ToolError(403, 'android_only');
+    const existing = await reuseApproval(ctx, 'call');
+    if (existing) return existing;
+    if (Date.now() - (ride.turn?.at ?? 0) < 5000 && spokenPhoneNumber(ride.turn.text)) {
+      return handlers.prepareNumberCall(ctx);
+    }
     const order = await prefetchedOr(ctx, 'order', () => askPhone(ride, 'order'));
     if (order.sample_order) throw new ToolError(409, 'sample_order');
     const name = String(order.customer_name ?? '').trim().split(/\s+/)[0] || 'customer';
@@ -266,10 +306,33 @@ const handlers = {
     return { body: { status: 'waiting_for_rider_confirmation', customer_name: name }, line: `Call ${name}? · waiting for yes` };
   },
 
+  async prepareNumberCall(ctx) {
+    const { ride } = ctx;
+    if (ride.platform !== 'android') throw new ToolError(403, 'android_only');
+    const existing = await reuseApproval(ctx, 'call');
+    if (existing) return existing;
+    const number = await recentPhoneNumber(ride);
+    if (ride.pendingAction?.kind === 'call' && ride.pendingAction.number === number &&
+        Date.now() - ride.pendingAction.at < PENDING_ACTION_TTL_MS) {
+      return { body: { status: 'readback_queued_awaiting_approval' }, line: null };
+    }
+    if (!ride.session) throw new ToolError(409, 'voice_offline');
+    ride.pendingAction = null;
+    const digits = [...number.slice(1)].join(' ');
+    const hindi = replyLanguage(ride.turn, ride.language)?.startsWith('Hindi');
+    await ride.session.say(hindi ? 'इस नंबर पर कॉल करूँ? प्लस ' + digits : 'Call plus ' + digits + '?', { priority: 'INTERRUPT', interruptable: false });
+    ride.pendingAction = { kind: 'call', number, customerName: 'number ending ' + number.slice(-4), at: Date.now() };
+    return { body: { status: 'readback_queued_awaiting_approval' }, line: 'Call ending ' + number.slice(-4) + ' · waiting for yes' };
+  },
+
   async confirmPendingAction(ctx, { answer }) {
     const { ride } = ctx;
+    const existing = await reuseApproval(ctx);
+    if (existing) return existing;
     const pending = ride.pendingAction;
     if (!pending || Date.now() - pending.at > PENDING_ACTION_TTL_MS) {
+      const raced = await reuseApproval(ctx);
+      if (raced) return raced;
       ride.pendingAction = null;
       throw new ToolError(409, 'nothing_to_confirm');
     }
@@ -280,50 +343,43 @@ const handlers = {
       return { body: { status: 'cancelled' }, line: `${ctx.label} to ${pending.customerName} cancelled` };
     }
 
-    const gate = pending.kind !== 'call'
-      ? { allowed: Boolean(ride.turn?.at >= pending.at && isExplicitApproval(ride.turn.text)), why: 'exact_sms_approval' }
-      : await confirmationGate(ride, pending);
-    ctx.gate = gate.why;
-    if (!gate.allowed) {
-      throw new ToolError(409, 'rider_did_not_clearly_confirm', {
-        rider_said: gate.riderSaid,
-        next_step: 'Nothing was sent. Ask again in a few words for a clear yes or no.',
-      });
+    const turn = await waitForRiderTurn(ride, turn => turn.at >= pending.at);
+    ctx.gate = 'explicit_rider_confirmation';
+    if (!turn || !isExplicitApproval(turn.text, pending.kind) || ride.incomingCall) {
+      throw new ToolError(409, 'rider_did_not_clearly_confirm');
     }
-
-    if (ride.pendingAction !== pending) throw new ToolError(409, 'draft_changed');
-    ride.pendingAction = null;
-    if (pending.kind !== 'call') {
-      const args = { message: pending.message, order_ref: pending.orderRef ?? '' };
-      if (ride.platform === 'web') {
-        await askPhone(ride, 'approve_sms_draft', { ...args, kind: pending.kind, name: pending.customerName }, 2500);
-        return { body: { status: 'draft_approved', channel: pending.kind }, line: ctx.label + ' draft approved' };
-      }
-      await askPhone(ride, pending.kind, args, 15_000);
-      if (pending.kind === 'whatsapp') {
-        return { body: { status: 'whatsapp_draft_opened' }, line: 'WhatsApp draft opened · tap Send in WhatsApp' };
-      }
-      return { body: { status: 'sms_sent', customer_name: pending.customerName }, line: `✓ SMS sent to ${pending.customerName}` };
-    }
-    await askPhone(ride, 'call', { order_ref: pending.orderRef ?? '' }, 8000);
-    return { body: { status: 'call_started', customer_name: pending.customerName }, line: `✓ Calling ${pending.customerName}` };
+    return { body: await approveOnce(ride, pending, turn), line: null };
   },
 };
 
-export function isExplicitApproval(text) {
-  const normalized = String(text ?? '').normalize('NFKC').trim().toLowerCase()
+export function isExplicitApproval(text, kind = 'sms') {
+  const normalized = cleanReply(text);
+  if (kind === 'whatsapp' && whatsappMode(text)) return true;
+  if (/^(?:yes(?:,? please)?|haan(?: ji)?|han|ha|हाँ(?: जी)?|हां(?: जी)?|यस|ಹೌದು|हो)$/u.test(normalized)) return true;
+  if (kind === 'call') return /^(?:(?:yes,? )?call (?:it|them|the number)|go ahead and call|कॉल कर दो|हाँ कॉल करो|haan call karo)$/u.test(normalized);
+  return /^(?:(?:yes,? )?send(?: it)?|go ahead and send it|haan bhejo|bhej do|bhejo|हाँ भेजो|हां भेजो|भेज दो|भेजो|ಹೌದು ಕಳುಹಿಸಿ|ಕಳುಹಿಸಿ|हो पाठवा|पाठवा)$/u.test(normalized);
+}
+
+function cleanReply(text) {
+  return String(text ?? '').normalize('NFKC').trim().toLowerCase()
     .replace(/[.!।,]+$/gu, '').replace(/\s+/gu, ' ');
-  return /^(yes|yes please|yes send it|yes send|send it|send|haan|han|haan bhejo|bhej do|bhejo|हाँ|हां|हाँ भेजो|हां भेजो|भेज दो|भेजो|ಹೌದು|ಹೌದು ಕಳುಹಿಸಿ|ಕಳುಹಿಸಿ|हो|हो पाठवा|पाठवा)$/u.test(normalized);
+}
+
+export function whatsappMode(text) {
+  const words = cleanReply(text).replace(/^(?:yes|haan|हाँ|हां),? /u, '');
+  if (/^(?:send(?: it)?(?: directly)?|go ahead and send it|auto[ -]?send|bhej do|bhejo|भेज दो|भेजो|सीधे भेज दो|ಸ್ವಯಂಚಾಲಿತವಾಗಿ ಕಳುಹಿಸಿ|ಕಳುಹಿಸಿ|पाठवा|थेट पाठवा)$/u.test(words)) return 'auto_send';
+  if (/^(?:open(?: it| (?:the )?draft| whatsapp)?|let me check|kholo|खोल दो|ड्राफ्ट खोलो|ಕರಡು ತೆರೆಯಿರಿ|मसुदा उघडा)$/u.test(words)) return 'draft';
+  return null;
 }
 
 function smsReadback(language, name, text, platform, kind) {
   if (kind === 'whatsapp') {
-    const question = {
-      'hi-IN': 'क्या WhatsApp में ड्राफ्ट खोल दूँ?',
-      hinglish: 'क्या WhatsApp में ड्राफ्ट खोल दूँ?',
-      'kn-IN': 'WhatsApp ನಲ್ಲಿ ಕರಡು ತೆರೆಯಲೇ?',
-      'mr-IN': 'WhatsApp मध्ये मसुदा उघडू का?',
-    }[language] ?? 'Open this draft in WhatsApp?';
+    const question = platform === 'web' ? 'Approve the draft to open in WhatsApp?' : ({
+      'hi-IN': 'ड्राफ्ट खोलूँ या सीधे भेज दूँ?',
+      hinglish: 'ड्राफ्ट खोलूँ या सीधे भेज दूँ?',
+      'kn-IN': 'ಕರಡು ತೆರೆಯಲೇ ಅಥವಾ ನೇರವಾಗಿ ಕಳುಹಿಸಲೇ?',
+      'mr-IN': 'मसुदा उघडू की थेट पाठवू?',
+    }[language] ?? 'Open the draft or send it directly?');
     return name + '. WhatsApp: ' + text + '. ' + question;
   }
   const preview = platform === 'web';
@@ -336,19 +392,104 @@ function smsReadback(language, name, text, platform, kind) {
   }
 }
 
-/**
- * The server-side "yes" check Agora recommends for actions: the rider's own words (the ASR
- * transcript the app posted, not the LLM's reading of them) must be a clear yes according to Jev.
- * If Jev didn't answer, the LLM's judgement stands.
- */
-async function confirmationGate(ride, pending) {
-  const turn = ride.turn;
-  if (!turn || turn.at < pending.at) return { allowed: true, why: 'no transcript since the question, LLM decides' };
-  const jev = await turn.jev;
-  if (jev.skipped) return { allowed: true, why: `jev ${jev.skipped}, LLM decides` };
-  const yes = jev.confirmYes.toFixed(2);
-  if (jev.confirm === 'yes' && jev.confirmYes >= CONFIRM_MIN_YES) return { allowed: true, why: `jev yes ${yes}` };
-  return { allowed: false, why: `jev ${jev.confirm} (yes ${yes}), blocked`, riderSaid: turn.text };
+async function waitForRiderTurn(ride, accepts) {
+  const deadline = Date.now() + 1500;
+  do {
+    if (ride.turn && accepts(ride.turn)) return ride.turn;
+    await delay(75);
+  } while (Date.now() < deadline);
+  return null;
+}
+
+async function recentPhoneNumber(ride) {
+  const since = Date.now() - 5000;
+  const turn = await waitForRiderTurn(ride, turn => turn.at >= since && spokenPhoneNumber(turn.text));
+  const number = spokenPhoneNumber(turn?.text);
+  if (!number) throw new ToolError(400, 'spoken_number_unclear');
+  return number;
+}
+
+async function reuseApproval({ ride }, kind) {
+  const handled = ride.lastApproval;
+  if (!handled || handled.turn !== ride.turn) return null;
+  if (kind && kind !== handled.kind) throw new ToolError(409, 'approval_already_used');
+  return { body: await handled.result, line: null };
+}
+
+function approveOnce(ride, pending, turn, cancelled = false) {
+  if (ride.lastApproval?.turn === turn) return ride.lastApproval.result;
+  if (ride.pendingAction !== pending) throw new ToolError(409, 'draft_changed');
+  ride.pendingAction = null;
+  const result = (async () => {
+    if (cancelled && ride.platform === 'web') {
+      await askPhone(ride, 'clear_sms_draft', {}, 2500).catch(() => {});
+    }
+    const mode = pending.kind === 'whatsapp' ? whatsappMode(turn.text) ?? 'draft' : undefined;
+    const body = cancelled ? { status: 'cancelled' } : await executeApprovedAction(ride, pending, mode);
+    const line = {
+      cancelled: 'Action cancelled',
+      draft_approved: 'Message draft approved',
+      sms_sent: 'SMS accepted by the phone’s carrier',
+      whatsapp_draft_opened: 'WhatsApp draft opened. Tap Send in WhatsApp.',
+      whatsapp_send_requested: 'Tapped Send in WhatsApp',
+      whatsapp_draft_needs_setup: 'Draft opened · enable Hands-free WhatsApp to send by voice',
+      whatsapp_draft_unverified: 'Draft left open · check the customer and tap Send',
+      call_started: 'Call requested',
+    }[body.status];
+    notifyRider(ride, line);
+    return body;
+  })();
+  ride.lastApproval = { turn, kind: pending.kind, result };
+  result.catch(error => notifyRider(ride, 'Action failed · ' + toolFailure(error).body.error.replaceAll('_', ' '), false));
+  return result;
+}
+
+async function executeApprovedAction(ride, pending, mode) {
+  if (pending.kind === 'call') {
+    const args = pending.number ? { number: pending.number } : { order_ref: pending.orderRef ?? '' };
+    const result = await askPhone(ride, 'call', args, 8000);
+    if (result.status !== 'calling') throw new ToolError(424, 'call_failed');
+    return { status: 'call_started', customer_name: pending.customerName };
+  }
+  const args = { message: pending.message, order_ref: pending.orderRef ?? '' };
+  if (ride.platform === 'web') {
+    await askPhone(ride, 'approve_sms_draft', { ...args, kind: pending.kind, name: pending.customerName }, 2500);
+    return { status: 'draft_approved', channel: pending.kind };
+  }
+  if (pending.kind === 'whatsapp') {
+    const data = await askPhone(ride, 'whatsapp', { ...args, mode, ...(pending.number ? { number: pending.number.slice(1) } : {}) }, 15_000);
+    if (!['whatsapp_send_requested', 'whatsapp_draft_opened', 'whatsapp_draft_needs_setup', 'whatsapp_draft_unverified'].includes(data.status)) {
+      throw new ToolError(409, data.status || 'whatsapp_unavailable');
+    }
+    return { status: data.status };
+  }
+  const result = await askPhone(ride, 'sms', args, 15_000);
+  if (result.status !== 'sent') throw new ToolError(424, 'sms_unconfirmed');
+  return { status: 'sms_sent', customer_name: pending.customerName };
+}
+
+export function spokenPhoneNumber(text = '') {
+  const englishDigits = 'zero one two three four five six seven eight nine'.split(' ');
+  const hindiDigits = 'शून्य एक दो तीन चार पाँच छह सात आठ नौ'.split(' ');
+  const normalized = text.normalize('NFKC')
+    .replace(/[०-९೦-೯]/gu, digit => String(digit.codePointAt(0) - (digit < '೦' ? '०' : '೦').codePointAt(0)))
+    .replace(/\bplus\b|प्लस/giu, '+')
+    .replace(/[\p{L}\p{M}]+/gu, word => {
+      const english = englishDigits.indexOf(word.toLowerCase());
+      const native = hindiDigits.indexOf(word);
+      return english >= 0 || native >= 0 ? String(Math.max(english, native)) : word;
+    });
+  const numbers = new Set();
+  for (const match of normalized.matchAll(/\+?[\s(]*\d(?:[\d ().-]*\d)?/gu)) {
+    const input = match[0].trim();
+    const digits = input.replace(/\D/gu, '');
+    if (input.startsWith('+')) {
+      if (/^[1-9]\d{9,14}$/u.test(digits)) numbers.add('+' + digits);
+    } else if (/^91\d{10}$/u.test(digits)) numbers.add('+' + digits);
+    else if (/^0[1-9]\d{9}$/u.test(digits)) numbers.add('+91' + digits.slice(1));
+    else if (/^[1-9]\d{9}$/u.test(digits)) numbers.add('+91' + digits);
+  }
+  return numbers.size === 1 ? [...numbers][0] : null;
 }
 
 async function nextDropRoute(ride) {
@@ -499,10 +640,19 @@ const PREFETCH = {
 };
 
 export function onRiderTurn(ride, { turnId, text }) {
+  if (ride.turn?.id === turnId && ride.turn.text === text && Date.now() - ride.turn.at < 10_000) return;
   const pending =
     ride.pendingAction && Date.now() - ride.pendingAction.at < PENDING_ACTION_TTL_MS ? ride.pendingAction : null;
   const turn = { id: turnId, text, at: Date.now(), jevResult: null };
   ride.turn = turn;
+  if (pending && !ride.incomingCall) {
+    const refused = /^(?:no|no thanks|cancel|do not send|don['’]t send|nahi|nahin|नहीं|नही|रद्द करो|ಬೇಡ|नको)[.!। ]*$/iu.test(text);
+    if (refused || (pending.autoConfirm !== false && isExplicitApproval(text, pending.kind))) {
+      void approveOnce(ride, pending, turn, refused).catch(() => {});
+    } else {
+      pending.autoConfirm = false;
+    }
+  }
 
   turn.jev = classifyTurn(text, pending && describePending(pending))
     .then((jev) => {
@@ -534,7 +684,9 @@ const TOOL_LABELS = {
   getWeather: 'Weather',
   prepareSms: 'SMS',
   prepareWhatsApp: 'WhatsApp',
+  prepareWhatsAppNumber: 'WhatsApp',
   prepareCall: 'Call',
+  prepareNumberCall: 'Call',
   confirmPendingAction: 'Confirm',
   sendSos: 'SOS',
   answerIncomingCall: 'Call',
@@ -547,7 +699,9 @@ const TOOL_INTENT = {
   getWeather: 'weather',
   prepareSms: 'sms_customer',
   prepareWhatsApp: 'sms_customer',
+  prepareWhatsAppNumber: 'sms_customer',
   prepareCall: 'call_customer',
+  prepareNumberCall: 'call_customer',
   confirmPendingAction: 'chat',
   sendSos: 'sos',
 };

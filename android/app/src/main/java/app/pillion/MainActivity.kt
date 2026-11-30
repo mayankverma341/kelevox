@@ -3,6 +3,7 @@ package app.pillion
 import android.content.Intent
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -89,6 +91,10 @@ class MainActivity : ComponentActivity() {
             val ride: RideViewModel = viewModel()
             val rideState by ride.uiState.collectAsStateWithLifecycle()
             val inRide = rideState.rideActive || rideState.status == RideStatus.Ending
+            DisposableEffect(inRide) {
+                if (inRide) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+            }
             val night by rememberNight(enabled = inRide)
             // Following the system, a ride at night is always dark (light text on dark avoids glare
             // and after-images); a theme the rider picked (Settings or the sun/moon button) wins.

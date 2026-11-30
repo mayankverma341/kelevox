@@ -38,4 +38,6 @@ For native navigation, enable Navigation SDK for Android and billing in your Goo
 
 Both apps can scan and review delivery orders, save a mapped drop, request an ETA, and draft customer messages by voice. When a building cannot be matched, routing may use a verified street, locality, or PIN-code area and mark the point as approximate. Browser OCR uses Tesseract.js and downloads its model files on first use.
 
-Android can send an approved SMS over the phone’s SIM, place calls, accept incoming calls by voice on supported phones, and send SOS to configured emergency contacts. The browser can copy an approved SMS draft. Both apps can open an approved WhatsApp draft addressed to the saved customer for the rider to send in WhatsApp.
+Android can send an approved SMS over the phone’s SIM, place a call to the saved customer or a number the rider says, accept incoming calls by voice on supported phones, and send SOS to configured emergency contacts. The browser can copy an approved SMS draft.
+
+Say **Open draft** to open an approved WhatsApp message. Say **Send directly** to use the sideloaded debug build’s optional hands-free mode. Enable **Hands-free WhatsApp** in Kelevox Settings and keep the screen unlocked. For ten seconds after approval, Kelevox can tap Send once when WhatsApp displays the verified number and exact message. It then requests a return to the ride. If it cannot verify the chat, it leaves the draft open. Release builds and the browser use WhatsApp drafts.

@@ -1,8 +1,10 @@
 package app.pillion.ui
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.PowerManager
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -141,6 +143,16 @@ fun SettingsRoute(onBack: () -> Unit) {
             SectionTitle(stringResource(R.string.settings_calls), Modifier.padding(top = Space.m))
             AnswerCallsSwitch()
 
+            if (BuildConfig.DEBUG) {
+                SectionTitle(stringResource(R.string.whatsapp_hands_free), Modifier.padding(top = Space.m))
+                PillionCard {
+                    Text(stringResource(R.string.whatsapp_accessibility_description), color = colors.inkSecondary)
+                    TextButton(onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) {
+                        Text(stringResource(R.string.whatsapp_accessibility_open))
+                    }
+                }
+            }
+
             SectionTitle(stringResource(R.string.settings_battery), Modifier.padding(top = Space.m))
             PillionCard {
                 Text(
@@ -200,7 +212,6 @@ fun SettingsRoute(onBack: () -> Unit) {
 /** The permissions "Answer calls by voice" needs: call state, the caller's number, answer / decline. */
 private val CALL_PERMISSIONS = arrayOf(
     Manifest.permission.READ_PHONE_STATE,
-    Manifest.permission.READ_CALL_LOG,
     Manifest.permission.ANSWER_PHONE_CALLS,
 )
 
@@ -225,7 +236,7 @@ private fun AnswerCallsSwitch() {
                     when {
                         !turnOn -> prefs.setAnswerCalls(false)
                         CALL_PERMISSIONS.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED } -> prefs.setAnswerCalls(true)
-                        else -> request.launch(CALL_PERMISSIONS)
+                        else -> request.launch(CALL_PERMISSIONS + Manifest.permission.READ_CALL_LOG)
                     }
                 },
             verticalAlignment = Alignment.CenterVertically,

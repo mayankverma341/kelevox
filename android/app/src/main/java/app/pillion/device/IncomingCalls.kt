@@ -71,6 +71,16 @@ object CallReplies {
         "हां", "हा", "हांजी", "हां जी", "जी हां", "उठा", "उठाओ", "उठा लो", "उठालो", "उठा दो", "उठाइए", "ठीक है", "कर दो", "यस", "ओके", "आंसर", "कनेक्ट",
     )
 
+    fun classifyDirect(transcript: String): CallReply {
+        val text = SafetyPhrases.normalize(transcript)
+        return when {
+            DECLINE.any { SafetyPhrases.normalize(it) == text } -> CallReply.Decline
+            ANSWER.any { SafetyPhrases.normalize(it) == text } ||
+                text in setOf("yes answer it", "yes pick it up", "haan utha lo", "हां उठाओ", "हां उठा लो") -> CallReply.Answer
+            else -> CallReply.Unclear
+        }
+    }
+
     fun classify(transcript: String): CallReply {
         val text = " ${SafetyPhrases.normalize(transcript)} "
         fun List<String>.found() = any { phrase -> " ${SafetyPhrases.normalize(phrase)} " in text }

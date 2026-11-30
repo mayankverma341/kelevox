@@ -249,7 +249,9 @@ app.post(
     if (!ride.session) return res.status(409).json({ error: 'voice_not_running' });
     const caller = CALLER_KINDS.includes(req.body?.caller) ? req.body.caller : 'unknown';
     const call = { caller, name: callerName(req.body?.name), orderActive: req.body?.order_active === true };
-    ride.incomingCall = { caller, at: Date.now() };
+    const localPrompt = req.body?.local_prompt === true;
+    ride.incomingCall = { caller, localPrompt, at: Date.now() };
+    if (localPrompt) return res.json({ ok: true });
     const startedAt = Date.now();
     try {
       // Ask now, whatever Kelevox is doing; the ringtone mustn't cut the question off.

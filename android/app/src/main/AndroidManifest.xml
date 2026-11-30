@@ -44,6 +44,8 @@
 
     <!-- On-device text-to-speech (safety alerts without internet) needs to see the TTS engine. -->
     <queries>
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
