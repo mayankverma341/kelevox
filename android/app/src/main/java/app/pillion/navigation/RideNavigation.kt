@@ -94,12 +94,14 @@ class RideNavigation {
         val host = activity?.get()?.takeUnless { it.isFinishing || it.isDestroyed }
             ?: throw NavigationUnavailable("navigation_open_app")
         if (!NavigationApi.areTermsAccepted(host.application)) {
-            val accepted = suspendCancellableCoroutine { done ->
-                NavigationApi.showTermsAndConditionsDialog(host, host.getString(app.pillion.R.string.app_name)) { accepted ->
-                    if (done.isActive) done.resume(accepted)
+            val accepted = withTimeoutOrNull(60_000) {
+                suspendCancellableCoroutine { done ->
+                    NavigationApi.showTermsAndConditionsDialog(host, host.getString(app.pillion.R.string.app_name)) { accepted ->
+                        if (done.isActive) done.resume(accepted)
+                    }
                 }
             }
-            if (!accepted) throw NavigationUnavailable("navigation_terms_required")
+            if (accepted != true) throw NavigationUnavailable("navigation_terms_required")
         }
         return withTimeoutOrNull(15_000) {
             suspendCancellableCoroutine { done ->
@@ -126,9 +128,9 @@ class RideNavigation {
 
     fun updateInstruction(value: String?) { instruction = value }
 
-    fun routeStatus(status: String = "navigation_active"): JSONObject {
+    suspend fun routeStatus(status: String = "navigation_active"): JSONObject = withContext(Dispatchers.Main.immediate) {
         if (_destination.value == null) throw NavigationUnavailable("no_active_navigation")
-        return JSONObject().put("status", status).apply {
+        JSONObject().put("status", status).apply {
             instruction?.let { put("instruction", it) }
             navigator?.currentTimeAndDistance?.let {
                 put("minutes", (it.seconds / 60f).toInt().coerceAtLeast(1))
@@ -137,7 +139,7 @@ class RideNavigation {
         }
     }
 
-    fun stop(): JSONObject {
+    suspend fun stop(): JSONObject = withContext(Dispatchers.Main.immediate) {
         version++
         if (_destination.value != null) {
             navigator?.unregisterServiceForNavUpdates()
@@ -146,7 +148,7 @@ class RideNavigation {
         navigator?.clearDestinations()
         _destination.value = null
         instruction = null
-        return JSONObject().put("status", "navigation_stopped")
+        JSONObject().put("status", "navigation_stopped")
     }
 }
 

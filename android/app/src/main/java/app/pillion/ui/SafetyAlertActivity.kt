@@ -69,8 +69,15 @@ class SafetyAlertActivity : ComponentActivity() {
     /** Opens the dialer (no permission needed); on a locked phone Android asks to unlock first. */
     private fun dial(number: String) {
         val intent = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null))
-        getSystemService(KeyguardManager::class.java)?.requestDismissKeyguard(this, null)
-        runCatching { startActivity(intent) }.onFailure { Log.w(TAG, "No dialer", it) }
+        fun openDialer() {
+            runCatching { startActivity(intent) }.onFailure { Log.w(TAG, "No dialer", it) }
+        }
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        if (keyguard?.isKeyguardLocked == true) {
+            keyguard.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
+                override fun onDismissSucceeded() = openDialer()
+            })
+        } else openDialer()
     }
 
     companion object {

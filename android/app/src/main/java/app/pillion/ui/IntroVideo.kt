@@ -24,6 +24,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.pillion.R
 import kotlinx.coroutines.delay
 
@@ -35,12 +39,17 @@ import kotlinx.coroutines.delay
  */
 @Composable
 fun IntroVideo(onDone: () -> Unit) {
+    val done by rememberUpdatedState(onDone)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var video by remember { mutableStateOf<VideoView?>(null) }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { video?.pause() }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { video?.start() }
     var playing by remember { mutableStateOf(true) }
     var visible by remember { mutableStateOf(true) }
     val alpha by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
         animationSpec = tween(FADE_MS),
-        finishedListener = { if (!visible) onDone() },
+        finishedListener = { if (!visible) done() },
         label = "intro",
     )
     val finish = {
@@ -71,11 +80,12 @@ fun IntroVideo(onDone: () -> Unit) {
             AndroidView(
                 factory = { context ->
                     VideoView(context).apply {
+                        video = this
                         setAudioFocusRequest(AudioManager.AUDIOFOCUS_NONE)
-                        val silent = context.getSystemService(AudioManager::class.java).ringerMode != AudioManager.RINGER_MODE_NORMAL
+                        val silent = context.getSystemService(AudioManager::class.java)?.ringerMode != AudioManager.RINGER_MODE_NORMAL
                         setOnPreparedListener { player ->
                             if (silent) player.setVolume(0f, 0f)
-                            start()
+                            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) start()
                         }
                         setOnCompletionListener { finish() }
                         setOnErrorListener { _, _, _ ->
@@ -85,7 +95,7 @@ fun IntroVideo(onDone: () -> Unit) {
                         setVideoURI(Uri.parse("android.resource://${context.packageName}/${R.raw.pillion_intro}"))
                     }
                 },
-                onRelease = { it.stopPlayback() },
+                onRelease = { it.stopPlayback(); if (video === it) video = null },
             )
         }
     }

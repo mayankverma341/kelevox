@@ -27,7 +27,7 @@ export async function askJev(state, questions) {
       body: JSON.stringify({ ...(config.jev.model && { model: config.jev.model }), state, questions }),
       signal: AbortSignal.timeout(config.jev.timeoutMs),
     });
-    body = await res.json();
+    if (res.status !== 429 && res.status !== 529) body = await res.json();
   } catch (error) {
     const reason = error?.name === 'TimeoutError' ? `timeout_${config.jev.timeoutMs}ms` : res ? 'bad_json' : 'network_error';
     throw new JevSkipped(reason);

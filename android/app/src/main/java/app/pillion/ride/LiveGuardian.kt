@@ -2,7 +2,6 @@ package app.pillion.ride
 
 import android.util.Base64
 import android.util.Log
-import app.pillion.BuildConfig
 import app.pillion.data.BackendApi
 import app.pillion.data.RideCredentials
 import app.pillion.device.RiderLocation
@@ -32,28 +31,29 @@ class LiveGuardian(
     private val onLink: (String) -> Unit,
 ) : LiveGuardianLink {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var sharing: Job? = null
-    @Volatile
-    private var riderIsOk = false
+    private var activeToken: String? = null
 
     override fun newLink(riderName: String): String {
         val bytes = ByteArray(TOKEN_BYTES).also(random::nextBytes)
         val token = Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
         val link = "$baseUrl/g/$token"
-        if (BuildConfig.DEBUG) Log.i(TAG, "SOS live link: $link")
+        riderOk()
+        activeToken = token
         onLink(link)
-        scope.launch {
-            if (register(token, riderName)) startSharing()
+        sharing = scope.launch {
+            if (register(token, riderName)) share(token)
         }
         return link
     }
 
     override fun riderOk() {
-        riderIsOk = true
+        val token = activeToken ?: return
+        activeToken = null
         sharing?.cancel()
         scope.launch {
-            runCatching { api.guardianRiderOk(ride.rideToken) }.onFailure { Log.w(TAG, "Rider OK not sent", it) }
+            runCatching { api.guardianRiderOk(ride.rideToken, token) }.onFailure { Log.w(TAG, "Rider OK not sent", it) }
         }
     }
 
@@ -76,13 +76,11 @@ class LiveGuardian(
         return false
     }
 
-    private fun startSharing() {
-        if (riderIsOk || sharing?.isActive == true) return
-        sharing = scope.launch {
-            while (isActive) {
+    private suspend fun share(token: String) = kotlinx.coroutines.coroutineScope {
+            while (isActive && activeToken == token) {
                 val fix = location.newestKnown()
                 val live = try {
-                    api.postGuardianLocation(ride.rideToken, fix, fix?.let(location::ageMs) ?: 0)
+                    api.postGuardianLocation(ride.rideToken, token, fix, fix?.let(location::ageMs) ?: 0)
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
@@ -91,7 +89,6 @@ class LiveGuardian(
                 if (!live) break
                 delay(SHARE_INTERVAL_MS)
             }
-        }
     }
 
     private companion object {

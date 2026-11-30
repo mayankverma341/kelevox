@@ -97,7 +97,13 @@ class OrderScanner {
     }
 
     private suspend fun read(image: LoadedImage): List<OcrLine> {
-        val text = recognizer.process(InputImage.fromBitmap(image.bitmap, image.rotationDegrees)).await()
+        val task = try {
+            recognizer.process(InputImage.fromBitmap(image.bitmap, image.rotationDegrees))
+        } catch (error: Exception) {
+            image.bitmap.recycle()
+            throw error
+        }
+        val text = task.addOnCompleteListener { image.bitmap.recycle() }.await()
         return text.textBlocks.flatMap { it.lines }.mapNotNull { line ->
             line.boundingBox?.let { OcrLine(line.text, it.left, it.top, it.right, it.bottom) }
         }
@@ -139,9 +145,9 @@ suspend fun loadOrderImage(context: Context, uri: Uri): LoadedImage = withContex
         val bitmap = resolver.openInputStream(uri)?.use {
             BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
         } ?: throw IOException("Unreadable image")
-        val orientation = resolver.openInputStream(uri)?.use {
+        val orientation = runCatching { resolver.openInputStream(uri)?.use {
             ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
-        }
+        } }.getOrNull()
         val rotation = when (orientation) {
             ExifInterface.ORIENTATION_ROTATE_90 -> 90
             ExifInterface.ORIENTATION_ROTATE_180 -> 180

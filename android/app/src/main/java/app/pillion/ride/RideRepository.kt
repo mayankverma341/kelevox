@@ -31,6 +31,8 @@ import app.pillion.voice.ConnectionState
 import app.pillion.voice.VoiceException
 import app.pillion.voice.VoiceSession
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -43,6 +45,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -110,9 +113,10 @@ class RideRepository(
     private val contacts = appContext.pillion.contacts
 
     suspend fun start(): RideCredentials {
-        val ride = api.startAgent(uiPrefs.voiceLanguage.value.id)
+        val ride = withContext(NonCancellable) { api.startAgent(uiPrefs.voiceLanguage.value.id) }
         voice.keepAudioWhileRinging = ride.callAnswer && uiPrefs.answerCalls.value
         try {
+            currentCoroutineContext().ensureActive()
             voice.join(ride)
             val present = withTimeoutOrNull(12_000) { voice.agentPresent.first { it } }
             if (present != true) throw VoiceException("The voice agent didn’t join. Tap Retry voice.")
@@ -120,7 +124,7 @@ class RideRepository(
             // Never leave an agent running (and billing) if we couldn't connect to it.
             withContext(NonCancellable) {
                 voice.leave()
-                runCatching { api.stopAgent(ride.agentId) }
+                runCatching { api.stopAgent(ride) }
             }
             throw error
         }
@@ -149,7 +153,7 @@ class RideRepository(
         }
     }
 
-    fun stopDirections() { navigation.stop() }
+    suspend fun stopDirections() { navigation.stop() }
 
     /**
      * The ride's Agora agent as the voice of a safety alert: Agora's speak API (via the backend)
@@ -248,7 +252,9 @@ class RideRepository(
      * while the phone rings and the backend has the agent ask the rider whether to answer (Agora
      * think); Pillion steps aside once the call is on, and the backend hears when it has ended.
      */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private suspend fun followPhoneCalls(ride: RideCredentials) = coroutineScope {
+        val callScope = this
         var ringing = false
         var askWhileRinging = false
         var number: String? = null
@@ -256,7 +262,10 @@ class RideRepository(
         var asked = false
         var answered = false
         var paused: Boolean? = null
-        callState(appContext, withNumber = uiPrefs.answerCalls.value).collect { state ->
+        uiPrefs.answerCalls.flatMapLatest { enabled ->
+            voice.setIncomingCallVoiceEnabled(ride.callAnswer && enabled)
+            callState(appContext, withNumber = enabled)
+        }.collect { state ->
             when (state) {
                 is CallState.Ringing -> {
                     // Android may report a ring twice, the second time with the number.
@@ -274,7 +283,7 @@ class RideRepository(
                                 val order = orders.activeOrder()
                                 val caller = identifyCaller(number, order, contacts.contacts.value)
                                 Log.i(CALL_TAG, "Caller ${caller.kind.wireName} (number ${if (number != null) "given" else "not given"})")
-                                launch { reportCall(ride, ringingEvent(caller, orderActive = order != null)) }
+                                callScope.launch { reportCall(ride, ringingEvent(caller, orderActive = order != null)) }
                                 speakCallQuestion(callQuestion(caller, orderActive = order != null))
                             }
                         }
@@ -404,9 +413,9 @@ class RideRepository(
     }
 
     /** Leaves the channel, then stops the agent. The agent also self-stops 30 s after we leave. */
-    suspend fun end(agentId: String) = withContext(NonCancellable) {
+    suspend fun end(ride: RideCredentials) = withContext(NonCancellable) {
         voice.leave()
-        api.stopAgent(agentId)
+        api.stopAgent(ride)
     }
 
     /** Adds the finished ride to the trip history, paid at the active order's payout (seeded for now). */

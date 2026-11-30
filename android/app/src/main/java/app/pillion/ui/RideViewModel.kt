@@ -7,6 +7,7 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.pillion.BuildConfig
+import app.pillion.R
 import app.pillion.data.BackendException
 import app.pillion.data.EarningsDb
 import app.pillion.data.Order
@@ -32,6 +33,7 @@ import app.pillion.voice.VoiceException
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -43,6 +45,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
@@ -172,13 +175,14 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
     fun stopDirections() {
         directionsJob?.cancel()
         directionsJob = null
-        repository.stopDirections()
+        viewModelScope.launch { repository.stopDirections() }
         _navigationStatus.value = ""
     }
     /** The scanned order the rider set aside for the demo order ("Back to … order"). */
     val setAsideOrder: StateFlow<Order?> = repository.orders.setAside
     val scanState: StateFlow<ScanState> = scanner.state
     private val _locatingDrop = MutableStateFlow(false)
+    private var locatingDropJob: Job? = null
     /** The drop of a just-set order is being looked up on the map. */
     val locatingDrop: StateFlow<Boolean> = _locatingDrop.asStateFlow()
     private val _stopToScan = MutableStateFlow(false)
@@ -346,8 +350,17 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
         if (phase.value == Phase.Active && ride == null) connectVoice()
     }
 
+    fun refreshRidePermissions() {
+        if (phase.value == Phase.Active) RideService.start(getApplication())
+    }
+
     private fun connectVoice() {
         if (voiceConnecting.value) return
+        if (getApplication<Application>().checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            voiceProblem.value = getApplication<Application>().getString(R.string.mic_denied_body)
+            return
+        }
         val generation = rideGeneration
         voiceProblem.value = null
         voiceConnecting.value = true
@@ -357,7 +370,7 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
                 if (generation == rideGeneration && phase.value == Phase.Active) {
                     val started = repository.start()
                     if (generation != rideGeneration || phase.value != Phase.Active) {
-                        runCatching { repository.end(started.agentId) }
+                        runCatching { repository.end(started) }
                     } else {
                         ride = started
                         updateDemoVoiceClock()
@@ -406,12 +419,9 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
         rideServices?.cancel()
         rideServices = null
         safety.voice = null
-        safety.liveGuardian = null
+        if (safety.state.value == SafetyState.Idle) safety.liveGuardian = null
         voiceProblem.value = message
-        voiceCleanup = viewModelScope.launch {
-            runCatching { repository.end(current.agentId) }
-                .onFailure { Log.w(TAG, "Agent stop failed; it will idle-stop on its own", it) }
-        }
+        voiceCleanup = stopVoiceOutsideViewModel(current)
     }
 
     /** Refused while a safety alert is on: the rider answers it first. */
@@ -440,6 +450,7 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun translate(ride: RideCredentials, text: String) {
         try {
             val english = repository.translate(ride, text)
+            if (this.ride?.rideToken != ride.rideToken) return
             _subtitles.value = _subtitles.value + (text to english)
         } catch (error: CancellationException) {
             throw error
@@ -483,7 +494,8 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
     fun scanSample() {
         val assets = getApplication<Application>().assets
         scanImage(ScanSource.Sample) {
-            LoadedImage(assets.open(SAMPLE_ORDER_SCREEN).use(BitmapFactory::decodeStream), 0)
+            val bitmap = assets.open(SAMPLE_ORDER_SCREEN).use(BitmapFactory::decodeStream)
+            LoadedImage(checkNotNull(bitmap) { "Unreadable sample image" }, 0)
         }
     }
 
@@ -500,17 +512,24 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
         val sample = (scanner.state.value as? ScanState.Review)?.source == ScanSource.Sample
         val order = repository.orders.set(draft.toOrder().copy(isSample = sample))
         scanner.dismiss()
+        locatingDropJob?.cancel()
         _locatingDrop.value = true
-        viewModelScope.launch {
+        locatingDropJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
             val located = try {
                 val (drop, area) = repository.locateDrop(order)
                 repository.orders.updateDrop(order, drop, area)
                 order.copy(drop = drop, dropArea = area)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "Drop lookup failed", error)
+                order
             } finally {
-                _locatingDrop.value = false
+                if (locatingDropJob === coroutineContext[Job]) _locatingDrop.value = false
             }
             ride?.let { current -> repository.sayToRider(current) { hindi -> OrderLines.orderSet(located, hindi) } }
         }
+        locatingDropJob?.start()
     }
 
     fun useDemoOrder() = repository.orders.useDemo()
@@ -559,6 +578,7 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
         voiceProblem.value = null
         safety.voice = null
         safety.onRideEnded() // stops the ride service and its sensors
+        if (current != null) voiceCleanup = stopVoiceOutsideViewModel(current)
         val startedAt = rideStartedAt
         val completedDemo = demoOrder
         val order = completedDemo ?: repository.orders.order.value
@@ -575,10 +595,6 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
             refreshToday()
             voice.setMicMuted(false)
             voiceCleanup?.join()
-            if (current != null) {
-                runCatching { repository.end(current.agentId) }
-                    .onFailure { Log.w(TAG, "Agent stop failed; it will idle-stop on its own", it) }
-            }
             phase.value = Phase.Ended
         }
     }
@@ -592,10 +608,15 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
         }
         val current = ride ?: return
         ride = null
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            runCatching { repository.end(current.agentId) }
-        }
+        stopVoiceOutsideViewModel(current)
     }
+
+    private fun stopVoiceOutsideViewModel(current: RideCredentials): Job =
+        CoroutineScope(Dispatchers.Main.immediate).launch {
+            safety.state.first { it == SafetyState.Idle }
+            runCatching { repository.end(current) }
+                .onFailure { Log.w(TAG, "Agent stop failed", it) }
+        }
 
     private fun statusFor(
         phase: Phase,

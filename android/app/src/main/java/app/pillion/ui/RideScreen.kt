@@ -260,11 +260,17 @@ fun RideRoute(
     ) { granted ->
         if (granted) {
             micPrompt = MicPrompt.None
-            optionalPermissionsLauncher.launch(optionalRidePermissions())
+            if (state.rideActive) {
+                viewModel.refreshRidePermissions()
+                viewModel.retryVoice()
+            } else {
+                optionalPermissionsLauncher.launch(optionalRidePermissions())
+            }
         } else {
             // No rationale after a denial means "Don't ask again": only Settings can fix it.
             val canAskAgain = activity?.shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO) == true
             micPrompt = if (canAskAgain) MicPrompt.Rationale else MicPrompt.Denied
+            if (!state.rideActive) viewModel.startRide(caller = "microphone declined after Start Ride")
         }
     }
 
@@ -273,7 +279,7 @@ fun RideRoute(
     val actionPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
-        if (results.values.none { it }) context.openAppSettings()
+        if (results.values.any { it }) viewModel.refreshRidePermissions()
         viewModel.dismissPermission()
     }
 
@@ -281,6 +287,7 @@ fun RideRoute(
     var resumes by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         if (context.hasMicPermission()) micPrompt = MicPrompt.None
+        viewModel.refreshRidePermissions()
         viewModel.refreshToday()
         resumes++
     }
@@ -695,7 +702,7 @@ private fun RideScreen(
         )
         Sheet.Order -> PillionSheet(onDismiss = { sheet = Sheet.None }) { orderCard() }
         Sheet.Debug -> PillionSheet(onDismiss = { sheet = Sheet.None }) { debugTools?.invoke() }
-        Sheet.Setup -> PillionSheet(onDismiss = { sheet = Sheet.None }) { setupCard?.invoke(true) }
+        Sheet.Setup -> if (setupCard != null) PillionSheet(onDismiss = { sheet = Sheet.None }) { setupCard.invoke(true) }
     }
 }
 
@@ -806,7 +813,7 @@ private fun GlassIconButton(@DrawableRes icon: Int, description: String, onClick
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(44.dp)
+            .size(48.dp)
             .glass(colors, CircleShape)
             .clip(CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
@@ -1439,7 +1446,7 @@ private fun DebugSafetyCard(viewModel: RideViewModel, rideActive: Boolean) {
             PillButton(
                 text = stringResource(R.string.debug_copy_live_link),
                 onClick = {
-                    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Live link", link))
+                    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Live link", link))
                     Toast.makeText(context, copied, Toast.LENGTH_SHORT).show()
                 },
                 container = Pillion.colors.surfaceHigh,
@@ -1497,7 +1504,7 @@ private fun Context.safetySetupIssues(contactCount: Int): List<SetupIssue> = bui
     if (!granted(Manifest.permission.ACCESS_FINE_LOCATION) && !granted(Manifest.permission.ACCESS_COARSE_LOCATION)) add(SetupIssue.Location)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !granted(Manifest.permission.POST_NOTIFICATIONS)) add(SetupIssue.Notifications)
     if (!pillion.safety.canShowOverLockScreen()) add(SetupIssue.FullScreenAlerts)
-    if (!getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)) add(SetupIssue.BatteryOptimization)
+    if (getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(packageName) == false) add(SetupIssue.BatteryOptimization)
     if (pillion.safety.alarm.hindiVoiceMissing) add(SetupIssue.HindiVoice)
 }
 

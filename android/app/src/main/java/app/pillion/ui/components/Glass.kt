@@ -87,6 +87,7 @@ fun Modifier.cssShadows(shape: Shape, shadows: List<CssShadow>, spread: () -> Dp
  * squashed to the ellipse.
  */
 fun Modifier.pillionBackground(colors: PillionColors): Modifier = drawWithCache {
+    if (size.width <= 0f || size.height <= 0f) return@drawWithCache onDrawBehind {}
     val layers = colors.backgroundLayers
     val base = if (layers.top == layers.bottom) null else Brush.verticalGradient(listOf(layers.top, layers.bottom))
     val spots = layers.spots.map { spot ->
@@ -146,6 +147,7 @@ fun Modifier.insetTopHighlight(shape: Shape, color: Color): Modifier = drawWithC
  * elliptical `radial-gradient` spot as a circle squashed to the ellipse.
  */
 fun DrawScope.drawBackgroundLayers(layers: BackgroundLayers, area: Size = size) {
+    if (area.width <= 0f || area.height <= 0f) return
     if (layers.top == layers.bottom) {
         drawRect(layers.top, size = area)
     } else {

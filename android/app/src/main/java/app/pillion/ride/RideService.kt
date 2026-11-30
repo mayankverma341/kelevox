@@ -57,7 +57,12 @@ class RideService : Service() {
             .build()
 
         try {
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, serviceTypes())
+            try {
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, serviceTypes())
+            } catch (error: SecurityException) {
+                Log.w(TAG, "Ride microphone or location unavailable; keeping crash detection running", error)
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, sensorType())
+            }
         } catch (error: Exception) {
             // E.g. mic permission revoked; the ride still works while the app is in the foreground.
             // (A started service that never goes foreground would be killed with an error.)
@@ -75,9 +80,13 @@ class RideService : Service() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return 0
         val hasLocation = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
             .any { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
-        return ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
+        val hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        return sensorType() or (if (hasMic) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0) or
             (if (hasLocation) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0)
     }
+
+    private fun sensorType() =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
 
     private fun createChannel() {
         val channel = NotificationChannel(

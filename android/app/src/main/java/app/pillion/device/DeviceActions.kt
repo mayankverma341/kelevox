@@ -129,7 +129,8 @@ class DeviceActions(
                     put("drop_lat", drop.lat).put("drop_lng", drop.lng)
                     if (drop.approximate) put("drop_precision", "area").put("drop_label", drop.label)
                 }
-                DropLocation.NotFound, DropLocation.Unchecked, is DropLocation.LookupFailed ->
+                DropLocation.NotFound -> put("drop_location", "not_found")
+                DropLocation.Unchecked, is DropLocation.LookupFailed ->
                     put("drop_location", "unchecked").put("drop_area", order.dropArea)
             }
         }

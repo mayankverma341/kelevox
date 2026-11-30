@@ -2,6 +2,8 @@ package app.pillion.voice
 
 import android.content.Context
 import android.os.SystemClock
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import app.pillion.BuildConfig
 import app.pillion.data.RideCredentials
@@ -35,6 +37,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 
 /** Agent state as published by Agora ConvoAI over RTM. */
@@ -143,6 +147,13 @@ class VoiceSession(context: Context) {
     @Volatile
     var keepAudioWhileRinging = false
 
+    suspend fun setIncomingCallVoiceEnabled(enabled: Boolean): Unit = withContext(Dispatchers.Main.immediate) {
+        if (keepAudioWhileRinging != enabled) {
+            keepAudioWhileRinging = enabled
+            rtcEngine?.setParameters("""{"che.audio.bypass_pstn_call_event":$enabled}""")
+        }
+    }
+
     private val _micMuted = MutableStateFlow(false)
     private var phoneCallActive = false
     private var localAudioDepth = 0
@@ -154,16 +165,19 @@ class VoiceSession(context: Context) {
         _latency.tryEmit(report)
     }
 
-    private var rtcEngine: RtcEngine? = null
+    private val lifecycleLock = Mutex()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    @Volatile private var rtcEngine: RtcEngine? = null
     private var rtmClient: RtmClient? = null
-    private var ride: RideCredentials? = null
-    private var joinResult: CompletableDeferred<Unit>? = null
+    @Volatile private var ride: RideCredentials? = null
+    @Volatile private var joinResult: CompletableDeferred<Unit>? = null
     private val transcriptLines = LinkedHashMap<String, TranscriptLine>()
     private val reportedTurns = ArrayDeque<Long>()
     private var actionCount = 0
 
     /** Logs into RTM, then joins RTC. Throws if either fails; call [leave] to clean up. */
-    suspend fun join(credentials: RideCredentials) = withContext(Dispatchers.Main) {
+    suspend fun join(credentials: RideCredentials) = withContext(Dispatchers.Main.immediate) {
+      lifecycleLock.withLock {
         ride = credentials
         resetState()
         _connection.value = ConnectionState.Connecting
@@ -227,27 +241,33 @@ class VoiceSession(context: Context) {
             throw VoiceException("Could not join the voice channel (${RtcEngine.getErrorDescription(result)}).")
         }
         withTimeout(JOIN_TIMEOUT_MS) { joined.await() }
+      }
     }
 
     /** Leaves RTC and RTM and releases both SDKs. Safe to call more than once. */
-    suspend fun leave() = withContext(Dispatchers.IO) {
+    suspend fun leave() = withContext(Dispatchers.Main.immediate) {
+      lifecycleLock.withLock {
         joinResult?.cancel()
         joinResult = null
 
         val channel = ride?.channel
-        rtmClient?.let { rtm ->
-            runCatching { rtm.removeEventListener(rtmListener) }
-            if (channel != null) runCatching { rtm.unsubscribe(channel, noopCallback) }
-            runCatching { rtm.logout(noopCallback) }
-            runCatching { rtm.release() }
-        }
+        val rtm = rtmClient
+        val engine = rtcEngine
         rtmClient = null
-
-        rtcEngine?.let { runCatching { it.leaveChannel() } }
         rtcEngine = null
-        runCatching { RtcEngine.destroy() }
-
         ride = null
+        withContext(Dispatchers.IO) {
+          rtm?.let { client ->
+            runCatching { client.removeEventListener(rtmListener) }
+            if (channel != null) runCatching { client.unsubscribe(channel, noopCallback) }
+            runCatching { client.logout(noopCallback) }
+            runCatching { client.release() }
+          }
+          if (engine != null) {
+              runCatching { engine.leaveChannel() }
+              runCatching { RtcEngine.destroy() }
+          }
+        }
         _connection.value = ConnectionState.Disconnected
         _agentPresent.value = false
         synchronized(familyUids) { familyUids.clear() }
@@ -256,6 +276,7 @@ class VoiceSession(context: Context) {
         _riderLevel.value = 0f
         _agentLevel.value = 0f
         _riderSpeaking.value = false
+      }
     }
 
     private fun onFamily(uid: Int, joined: Boolean) {
@@ -353,6 +374,7 @@ class VoiceSession(context: Context) {
 
     private val rtcHandler = object : IRtcEngineEventHandler() {
         override fun onJoinChannelSuccess(channel: String?, uid: Int, elapsed: Int) {
+            if (channel != ride?.channel || ride == null) return
             _connection.value = ConnectionState.Connected
             joinResult?.complete(Unit)
         }
@@ -381,6 +403,7 @@ class VoiceSession(context: Context) {
         }
 
         override fun onConnectionStateChanged(state: Int, reason: Int) {
+            if (ride == null) return
             when (state) {
                 Constants.CONNECTION_STATE_CONNECTED -> _connection.value = ConnectionState.Connected
                 Constants.CONNECTION_STATE_RECONNECTING -> _connection.value = ConnectionState.Reconnecting
@@ -395,7 +418,7 @@ class VoiceSession(context: Context) {
 
         override fun onAudioRouteChanged(routing: Int) {
             rtcEngine?.let { engine ->
-                applyAiAudioParameters(engine, routing)
+                mainHandler.post { if (rtcEngine === engine) applyAiAudioParameters(engine, routing) }
             }
         }
 
@@ -424,6 +447,7 @@ class VoiceSession(context: Context) {
 
     private val rtmListener = object : RtmEventListener {
         override fun onMessageEvent(event: MessageEvent) {
+            if (ride == null) return
             val raw = when (val data = event.message.data) {
                 is String -> data
                 is ByteArray -> data.toString(Charsets.UTF_8)
@@ -439,6 +463,7 @@ class VoiceSession(context: Context) {
         }
 
         override fun onPresenceEvent(event: PresenceEvent) {
+            if (ride == null) return
             event.stateItems["state"]?.let {
                 if (BuildConfig.DEBUG) Log.d(TAG, "Event presence state=$it turn=${event.stateItems["turn_id"]}")
                 onAgentState(it, event.stateItems["turn_id"]?.toLongOrNull())

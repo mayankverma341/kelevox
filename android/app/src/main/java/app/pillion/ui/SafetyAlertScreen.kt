@@ -70,7 +70,7 @@ fun SafetyAlertScreen(
     onSendNow: () -> Unit,
     onDial: (String) -> Unit,
 ) {
-    val now = rememberElapsedNow()
+    val now = rememberElapsedNow(state is SafetyState.Countdown || (state is SafetyState.Sos && state.nextUpdateAtMs != null))
     val colors = Pillion.colors
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -138,7 +138,6 @@ private fun ColumnScope.Countdown(
                 .fillMaxWidth()
                 .semantics {
                     contentDescription = countdownDescription
-                    liveRegion = LiveRegionMode.Polite
                 },
         )
         Text(
@@ -302,12 +301,12 @@ private fun problemText(problem: SosProblem): String = when (problem) {
 }
 
 @Composable
-private fun rememberElapsedNow(): Long {
+private fun rememberElapsedNow(ticking: Boolean): Long {
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    LaunchedEffect(Unit) {
-        while (true) {
+    LaunchedEffect(ticking) {
+        while (ticking) {
             now = SystemClock.elapsedRealtime()
-            delay(250)
+            delay(1_000)
         }
     }
     return now

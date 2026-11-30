@@ -91,6 +91,7 @@
   let done = false;
   let map, marker, circle;
   let client = null, riderUid = null, micTrack = null, micDenied = false, talking = false;
+  let joinGeneration = 0, sharingStopped = false;
   let mic = Promise.resolve(); // mic steps run one after another
 
   function expired() {
@@ -111,8 +112,10 @@
   }
 
   function hint(text, warn) {
-    $('hint').textContent = text;
-    $('hint').classList.toggle('warn', Boolean(warn));
+    const node = $('hint');
+    if (!node) return;
+    node.textContent = text;
+    node.classList.toggle('warn', Boolean(warn));
   }
 
   function render(s) {
@@ -129,6 +132,13 @@
     $('foot').textContent = `This page shows only ${s.name}'s location and voice. The link expires at ${until}.` +
       (s.riderOk ? ' Location sharing stopped when they said they are OK.' : '');
     if (s.location) showLocation(s.location);
+    if (s.riderOk || s.rideEnded) {
+      if (!sharingStopped) void leave();
+      sharingStopped = true;
+      $('listen').disabled = true;
+      $('talk').disabled = true;
+      hint('Live audio has ended.');
+    }
   }
 
   function showLocation(loc) {
@@ -168,11 +178,13 @@
   // --- Voice (Agora Web SDK): hear only the rider; push-to-talk into their earphones. ---
 
   async function listen() {
+    if (done || sharingStopped) return;
     if (client) return stopListening();
     if (!window.AgoraRTC || !AgoraRTC.checkSystemRequirements()) {
       return hint('This browser can’t play live audio. Open the link in Safari or Chrome.', true);
     }
     const button = $('listen');
+    const generation = ++joinGeneration;
     button.disabled = true;
     hint('Connecting…');
     try {
@@ -180,12 +192,15 @@
       if (res.status === 410) return expired();
       if (!res.ok) throw new Error(res.status === 429 ? 'Too many tries. Wait a minute and try again.' : 'Could not connect.');
       const c = await res.json();
+      if (done || sharingStopped || generation !== joinGeneration) return;
       riderUid = c.riderUid;
-      client = AgoraRTC.createClient({ mode: 'rtc', codec: 'vp8' });
-      client.on('user-published', async (user, kind) => {
+      const joinedClient = AgoraRTC.createClient({ mode: 'rtc', codec: 'vp8' });
+      client = joinedClient;
+      joinedClient.on('user-published', async (user, kind) => {
         if (user.uid !== riderUid || kind !== 'audio') return;
-        await client.subscribe(user, 'audio');
-        user.audioTrack.play();
+        await joinedClient.subscribe(user, 'audio').catch(() => {});
+        if (client !== joinedClient) return;
+        user.audioTrack?.play();
         hint(`You can hear ${name}. Hold the button to talk.`);
       });
       client.on('user-unpublished', (user) => { if (user.uid === riderUid) hint(`${name}'s microphone is off.`); });
@@ -194,7 +209,11 @@
         if (state === 'RECONNECTING') hint('Connection lost. Reconnecting…', true);
       });
       client.on('token-privilege-did-expire', expired);
-      await client.join(c.appId, c.channel, c.token, c.uid);
+      await joinedClient.join(c.appId, c.channel, c.token, c.uid);
+      if (client !== joinedClient || done || sharingStopped) {
+        await joinedClient.leave().catch(() => {});
+        return;
+      }
       button.classList.add('on');
       button.textContent = 'Stop listening';
       $('talk').disabled = micDenied;
@@ -203,22 +222,24 @@
       await leave();
       hint(error.message || 'Could not connect.', true);
     } finally {
-      button.disabled = false;
+      if (!sharingStopped && !done) button.disabled = false;
     }
   }
 
   async function leave() {
+    joinGeneration++;
     const c = client;
     client = null;
     talking = false;
     micTrack?.close();
     micTrack = null;
-    $('talk').setAttribute('aria-pressed', 'false');
+    $('talk')?.setAttribute('aria-pressed', 'false');
     if (c) await c.leave().catch(() => {});
   }
 
   async function stopListening() {
     await leave();
+    if (done || sharingStopped) return;
     const button = $('listen');
     button.classList.remove('on');
     button.textContent = 'Listen · सुनिए';
@@ -234,19 +255,25 @@
     $('talk').setAttribute('aria-pressed', String(on));
     if (on) hint('Talking… release to listen.');
     mic = mic.then(async () => {
-      if (!client) return;
+      const talkingClient = client;
+      if (!talkingClient) return;
       if (talking && !micTrack) {
-        micTrack = await AgoraRTC.createMicrophoneAudioTrack({ AEC: true, ANS: true, AGC: true });
-        await client.publish(micTrack);
+        const track = await AgoraRTC.createMicrophoneAudioTrack({ AEC: true, ANS: true, AGC: true });
+        if (client !== talkingClient || !talking) {
+          track.close();
+          return;
+        }
+        micTrack = track;
+        await talkingClient.publish(track);
       }
       if (micTrack && micTrack.enabled !== talking) await micTrack.setEnabled(talking);
       if (!talking) hint(`You can hear ${name}. Hold the button to talk.`);
     }).catch((error) => {
       talking = false;
-      $('talk').setAttribute('aria-pressed', 'false');
+      $('talk')?.setAttribute('aria-pressed', 'false');
       if (/PERMISSION_DENIED|NotAllowed/i.test(`${error.code} ${error.name} ${error.message}`)) {
         micDenied = true;
-        $('talk').disabled = true;
+        if ($('talk')) $('talk').disabled = true;
         hint('Microphone blocked. You can still listen.', true);
       } else {
         hint('Could not start the microphone. Try again.', true);
@@ -270,7 +297,7 @@
   talkButton.addEventListener('contextmenu', (e) => e.preventDefault());
   $('listen').addEventListener('click', listen);
   // Leave at once when the page closes, so the rider's phone (and Kelevox) know right away.
-  addEventListener('pagehide', () => { client?.leave(); });
+  addEventListener('pagehide', () => { void leave(); });
 
   poll();
 })();

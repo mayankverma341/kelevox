@@ -34,10 +34,11 @@ const SEARCH_TEXT = {
   parking: 'two wheeler parking',
 };
 
-export async function routeTo(origin, to) {
+async function requestRoute(origin, to, steps = false) {
   const json = await post(
     'https://routes.googleapis.com/directions/v2:computeRoutes',
-    'routes.distanceMeters,routes.duration,routes.staticDuration',
+    'routes.distanceMeters,routes.duration,routes.staticDuration' + (steps
+      ? ',routes.legs.steps.startLocation,routes.legs.steps.distanceMeters,routes.legs.steps.navigationInstruction' : ''),
     {
       origin: { location: { latLng: latLng(origin) } },
       destination: typeof to === 'string' ? { address: to } : { location: { latLng: latLng(to) } },
@@ -49,6 +50,11 @@ export async function routeTo(origin, to) {
   );
   const route = json.routes?.[0];
   if (!route) throw new MapsError('no_route_found');
+  return route;
+}
+
+export async function routeTo(origin, to) {
+  const route = await requestRoute(origin, to);
   const duration = seconds(route.duration);
   return {
     distanceMeters: route.distanceMeters ?? 0,
@@ -57,6 +63,31 @@ export async function routeTo(origin, to) {
     trafficDelaySeconds: Math.max(0, duration - seconds(route.staticDuration)),
     traffic: 'live',
   };
+}
+
+export async function guidanceRoute(origin, destination) {
+  const route = await requestRoute(origin, destination, true);
+  const steps = (route.legs ?? []).flatMap(leg => (leg.steps ?? []).flatMap(step => {
+    const point = step.startLocation?.latLng;
+    const text = step.navigationInstruction?.instructions;
+    return point && text ? [{ text, point: { lat: point.latitude, lng: point.longitude }, meters: step.distanceMeters ?? 0 }] : [];
+  }));
+  if (!steps.length) throw new MapsError('no_route_steps');
+  return { distanceMeters: route.distanceMeters ?? 0, durationSeconds: seconds(route.duration), steps };
+}
+
+export async function reverseLocation({ lat, lng, accuracy_m: accuracy }) {
+  if (!config.maps.googleApiKey) throw new MapsError('maps_not_configured');
+  const json = await fetchJson('https://maps.googleapis.com/maps/api/geocode/json?' + new URLSearchParams({
+    latlng: lat + ',' + lng, key: config.maps.googleApiKey,
+  }));
+  const hit = json.results?.[0];
+  const kinds = accuracy == null || accuracy > 1000 ? ['locality', 'administrative_area_level_2', 'administrative_area_level_1']
+    : ['sublocality_level_1', 'locality', 'administrative_area_level_2'];
+  const label = accuracy != null && accuracy <= 100 ? hit?.formatted_address
+    : kinds.map(kind => hit?.address_components?.find(part => part.types.includes(kind))?.long_name).find(Boolean);
+  if (json.status !== 'OK' || !label) throw new MapsError('location_label_unavailable');
+  return label;
 }
 
 export async function placesNear(origin, { category, query }, count = 3) {

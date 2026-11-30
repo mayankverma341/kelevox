@@ -22,7 +22,7 @@ Copy the root .env.example to .env for Docker Compose, or copy backend/.env.exam
 
 Create a Render Blueprint from the repository using `render.yaml`, then enter the Agora App ID and certificate, Sarvam key, and Geoapify key in Render. The service uses its Render HTTPS URL for Agora callbacks automatically. For a custom HTTPS domain, set `PUBLIC_BASE_URL` to that origin. After deployment, `/health` should report `liveVoice: true`, `tools: true`, and `mode: "public"`.
 
-Use the service URL and its generated `APP_KEY` as `KELEVOX_BACKEND_URL` and `KELEVOX_APP_KEY` in the private Android `local.properties`. For release builds, set both `KELEVOX_RELEASE_BACKEND_URL` and `KELEVOX_BACKEND_URL` to that URL. Render Free can take about a minute to wake after being idle.
+Use the service URL and its generated `APP_KEY` as `KELEVOX_BACKEND_URL` and `KELEVOX_APP_KEY` in the private Android `local.properties`. To override the release URL, set `KELEVOX_RELEASE_BACKEND_URL` to that public HTTPS URL. Render Free can take about a minute to wake after being idle.
 
 ## Railway deployment
 
@@ -35,6 +35,8 @@ Open android/ in Android Studio with Android SDK 36 and JDK 17. From android/, r
 Debug builds use http://10.0.2.2:3000 by default for an emulator. For a phone, set KELEVOX_BACKEND_URL in android/local.properties to a backend the phone can reach. You can also set KELEVOX_APP_KEY there if the backend uses APP_KEY.
 
 For native navigation, enable Navigation SDK for Android and billing in your Google Cloud project. Set KELEVOX_NAVIGATION_API_KEY in android/local.properties and restrict the key to your Android signing certificate and app ID. Tap **Directions** next to the active drop and accept Google’s navigation terms on first use. The demo order goes to Laxmi Nagar, Delhi.
+
+Android 1.1.5 sends a ride token when stopping voice. Use this version with the updated backend so the app can stop its own live agent immediately.
 
 Both apps can scan and review delivery orders, save a mapped drop, request an ETA, and draft customer messages by voice. When a building cannot be matched, routing may use a verified street, locality, or PIN-code area and mark the point as approximate. Browser OCR uses Tesseract.js and downloads its model files on first use.
 

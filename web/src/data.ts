@@ -13,7 +13,7 @@ export type Order = {
 
 export type Point = { lat: number; lng: number };
 export type Maneuver = { text: string; point: Point; meters: number };
-export type Route = { distanceMeters: number; durationSeconds: number; steps: Maneuver[]; sample?: boolean; approximate?: boolean };
+export type Route = { distanceMeters: number; durationSeconds: number; steps: Maneuver[]; destination?: Point; sample?: boolean; approximate?: boolean };
 export type Trip = { endedAt: number; payout: number; sample?: boolean };
 export type Language = 'en-IN' | 'hi-IN' | 'hinglish' | 'kn-IN' | 'mr-IN';
 
@@ -115,11 +115,12 @@ export function metresBetween(a: Point, b: Point) {
   return 12_742_000 * Math.asin(Math.min(1, Math.sqrt(term)));
 }
 
-export function locate(): Promise<Point> {
+export function locate(): Promise<Point & { accuracy_m: number; age_s: number }> {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) return reject(new Error('Location is unavailable in this browser.'));
     navigator.geolocation.getCurrentPosition(
-      position => resolve({ lat: position.coords.latitude, lng: position.coords.longitude }),
+      position => resolve({ lat: position.coords.latitude, lng: position.coords.longitude,
+        accuracy_m: Math.round(position.coords.accuracy), age_s: Math.max(0, (Date.now() - position.timestamp) / 1000) }),
       () => reject(new Error('Allow location to get a live route.')),
       { enableHighAccuracy: true, maximumAge: 15_000, timeout: 10_000 },
     );
@@ -128,14 +129,18 @@ export function locate(): Promise<Point> {
 
 export type Capabilities = { voice: boolean; maps: boolean; weather: boolean };
 
-export async function jsonApi<T>(path: string, body?: unknown, token?: string): Promise<T> {
+export async function jsonApi<T>(path: string, body?: unknown, token?: string, options?: { keepalive?: boolean }): Promise<T> {
   const response = await fetch(path, body === undefined ? undefined : {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
     body: JSON.stringify(body),
+    ...options,
   });
   const result = await response.json().catch(() => null);
-  if (!response.ok || result == null) throw new Error(result?.message || result?.error || 'Kelevox server returned HTTP ' + response.status + '.');
+  if (!response.ok || result == null) throw Object.assign(
+    new Error(result?.message || result?.error || 'Kelevox server returned HTTP ' + response.status + '.'),
+    { status: response.status },
+  );
   return result as T;
 }
 

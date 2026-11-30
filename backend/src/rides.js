@@ -18,7 +18,6 @@ export class PhoneError extends Error {
 }
 
 export function createRide({ channel, uid, platform = 'android', language = 'hinglish' }) {
-  sweepOldRides();
   const ride = {
     token: randomBytes(24).toString('base64url'),
     channel,
@@ -60,17 +59,12 @@ export function endRide(ride) {
   if (!ride) return;
   rides.delete(ride.token);
   clearTimeout(ride.limitTimer);
+  clearTimeout(ride.expiryTimer);
   for (const [id, wait] of ride.waiting) {
     clearTimeout(wait.timer);
     wait.reject(new PhoneError('ride_ended'));
     ride.waiting.delete(id);
   }
-}
-
-// Agents that idle-stop on their own never hit /agent/stop; drop them once their token has expired.
-function sweepOldRides() {
-  const cutoff = Date.now() - config.tokenExpirySeconds * 1000;
-  for (const ride of rides.values()) if (ride.startedAt < cutoff) endRide(ride);
 }
 
 /**

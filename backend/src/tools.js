@@ -1,7 +1,6 @@
 import { config } from './config.js';
-import { reverseLocation } from './maps/geoapify.js';
 import { classifyTurn, JevSkipped } from './jev.js';
-import { geocodeAddress, MapsError, PLACE_CATEGORIES, placesNear, routeTo } from './maps/index.js';
+import { geocodeAddress, MapsError, PLACE_CATEGORIES, placesNear, reverseLocation, routeTo } from './maps/index.js';
 import { askPhone, notifyRider, PhoneError, prefetch, takePrefetched } from './rides.js';
 import { weatherAt, WeatherError } from './weather.js';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -273,7 +272,7 @@ const handlers = {
     if (ride.platform === 'android' && order.sample_order) throw new ToolError(409, 'sample_order');
     const name = number ? order.customer_name : String(order.customer_name ?? '').trim().split(/\s+/)[0];
     if (!name) throw new ToolError(409, 'no_active_order');
-    const readback = smsReadback(ride.language, name, text, ride.platform, kind);
+    const readback = smsReadback(ride.language, name, text, ride.platform, kind, ride.handsFreeWhatsApp === true);
     if (Buffer.byteLength(readback) > 500) throw new ToolError(400, 'message_too_long');
     if (!ride.session) throw new ToolError(409, 'voice_offline');
     if (ride.draftVersion !== version) throw new ToolError(409, 'draft_changed');
@@ -320,7 +319,11 @@ const handlers = {
     ride.pendingAction = null;
     const digits = [...number.slice(1)].join(' ');
     const hindi = replyLanguage(ride.turn, ride.language)?.startsWith('Hindi');
-    await ride.session.say(hindi ? 'इस नंबर पर कॉल करूँ? प्लस ' + digits : 'Call plus ' + digits + '?', { priority: 'INTERRUPT', interruptable: false });
+    try {
+      await ride.session.say(hindi ? 'इस नंबर पर कॉल करूँ? प्लस ' + digits : 'Call plus ' + digits + '?', { priority: 'INTERRUPT', interruptable: false });
+    } catch {
+      throw new ToolError(424, 'call_readback_unavailable');
+    }
     ride.pendingAction = { kind: 'call', number, customerName: 'number ending ' + number.slice(-4), at: Date.now() };
     return { body: { status: 'readback_queued_awaiting_approval' }, line: 'Call ending ' + number.slice(-4) + ' · waiting for yes' };
   },
@@ -372,9 +375,12 @@ export function whatsappMode(text) {
   return null;
 }
 
-function smsReadback(language, name, text, platform, kind) {
+function smsReadback(language, name, text, platform, kind, handsFreeWhatsApp) {
   if (kind === 'whatsapp') {
-    const question = platform === 'web' ? 'Approve the draft to open in WhatsApp?' : ({
+    const question = platform === 'web' || !handsFreeWhatsApp ? ({
+      'hi-IN': 'WhatsApp में ड्राफ्ट खोलूँ?', hinglish: 'WhatsApp में ड्राफ्ट खोलूँ?',
+      'kn-IN': 'WhatsApp ನಲ್ಲಿ ಕರಡು ತೆರೆಯಲೇ?', 'mr-IN': 'WhatsApp मध्ये मसुदा उघडू?',
+    }[language] ?? 'Open the draft in WhatsApp?') : ({
       'hi-IN': 'ड्राफ्ट खोलूँ या सीधे भेज दूँ?',
       hinglish: 'ड्राफ्ट खोलूँ या सीधे भेज दूँ?',
       'kn-IN': 'ಕರಡು ತೆರೆಯಲೇ ಅಥವಾ ನೇರವಾಗಿ ಕಳುಹಿಸಲೇ?',
@@ -409,9 +415,9 @@ async function recentPhoneNumber(ride) {
   return number;
 }
 
-async function reuseApproval({ ride }, kind) {
+async function reuseApproval({ ride, commandTurn }, kind) {
   const handled = ride.lastApproval;
-  if (!handled || handled.turn !== ride.turn) return null;
+  if (!handled || (handled.turn !== ride.turn && handled.turn !== commandTurn)) return null;
   if (kind && kind !== handled.kind) throw new ToolError(409, 'approval_already_used');
   return { body: await handled.result, line: null };
 }
@@ -424,7 +430,7 @@ function approveOnce(ride, pending, turn, cancelled = false) {
     if (cancelled && ride.platform === 'web') {
       await askPhone(ride, 'clear_sms_draft', {}, 2500).catch(() => {});
     }
-    const mode = pending.kind === 'whatsapp' ? whatsappMode(turn.text) ?? 'draft' : undefined;
+    const mode = pending.kind === 'whatsapp' && ride.handsFreeWhatsApp ? whatsappMode(turn.text) ?? 'draft' : 'draft';
     const body = cancelled ? { status: 'cancelled' } : await executeApprovedAction(ride, pending, mode);
     const line = {
       cancelled: 'Action cancelled',
@@ -565,7 +571,7 @@ export async function runTool(ride, name, args) {
   const handler = Object.hasOwn(handlers, name) ? handlers[name] : null;
   if (!handler) return { status: 404, body: { error: 'unknown_tool' } };
 
-  const ctx = { ride, prefetchHit: false, gate: null, label: null };
+  const ctx = { ride, commandTurn: ride.turn, prefetchHit: false, gate: null, label: null };
   const turn = ride.turn;
   const startedAt = Date.now();
   let status = 200;
@@ -575,7 +581,7 @@ export async function runTool(ride, name, args) {
     ({ body, line } = await handler(ctx, args ?? {}));
   } catch (error) {
     ({ status, body } = toolFailure(error));
-    line = `✗ ${ctx.label ?? TOOL_LABELS[name]}: ${body.error.replaceAll('_', ' ')}`;
+    line = `✗ ${ctx.label ?? TOOL_LABELS[name] ?? name.replace(/([a-z])([A-Z])/g, '$1 $2')}: ${body.error.replaceAll('_', ' ')}`;
   }
   if (line) notifyRider(ride, line, status === 200);
   logTool(ride, turn, name, status === 200 ? 'ok' : body.error, startedAt, ctx);

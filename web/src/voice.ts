@@ -13,7 +13,7 @@ type Callbacks = {
 
 export type VoiceSession = { stop(): Promise<void>; mute(value: boolean): Promise<void>; say(text: string): Promise<unknown> };
 
-export async function startLiveVoice(callbacks: Callbacks, language: string): Promise<VoiceSession> {
+export async function startLiveVoice(callbacks: Callbacks, language: string, signal?: AbortSignal): Promise<VoiceSession> {
   const [{ default: AgoraRTC }, rtmModule] = await Promise.all([import('agora-rtc-sdk-ng'), import('agora-rtm')]);
   const microphone = await AgoraRTC.createMicrophoneAudioTrack({ AEC: true, ANS: true, AGC: true });
   const client = AgoraRTC.createClient({ mode: 'rtc', codec: 'vp8' });
@@ -31,13 +31,18 @@ export async function startLiveVoice(callbacks: Callbacks, language: string): Pr
     await Promise.allSettled([
       signaling?.logout(),
       clientJoined ? client.leave() : undefined,
-      credentials ? jsonApi('/web/agent/stop', {}, credentials.rideToken) : undefined,
+      credentials ? jsonApi('/web/agent/stop', {}, credentials.rideToken, { keepalive: true }) : undefined,
     ]);
   };
 
   try {
+    signal?.throwIfAborted();
     credentials = await jsonApi<Credentials>('/web/agent/start', { language });
     const session = credentials;
+    signal?.throwIfAborted();
+    signal?.addEventListener('abort', () => {
+      if (!stopped) void jsonApi('/web/agent/stop', {}, session.rideToken, { keepalive: true }).catch(() => {});
+    }, { once: true });
     signaling = new rtm.RTM(session.appId, String(session.uid));
     signaling.addEventListener('message', async event => {
       try {
@@ -49,7 +54,9 @@ export async function startLiveVoice(callbacks: Callbacks, language: string): Pr
           } catch (error) {
             result = { id: payload.id, ok: false, error: error instanceof Error ? error.message : 'browser_action_failed' };
           }
-          await jsonApi('/ride/device-result', result, session.rideToken);
+          await jsonApi('/ride/device-result', result, session.rideToken).catch(error => {
+            if (error?.status !== 410) throw error;
+          });
         } else if (payload.object === 'user.transcription' || payload.object === 'assistant.transcription') {
           const rider = payload.object === 'user.transcription';
           const partial = rider ? payload.final === false : Number(payload.turn_status ?? 1) === 0;
@@ -93,11 +100,24 @@ export async function startLiveVoice(callbacks: Callbacks, language: string): Pr
         if (!stopped) callbacks.status('Playback needs permission');
       }
     });
+    client.on('connection-state-change', current => {
+      if (stopped) return;
+      if (current === 'RECONNECTING') callbacks.status('Reconnecting');
+      if (current === 'CONNECTED') callbacks.status('Listening');
+      if (current === 'DISCONNECTED' && clientJoined) {
+        callbacks.ended();
+        void stop();
+      }
+    });
     await signaling.login({ token: session.token });
+    signal?.throwIfAborted();
     await signaling.subscribe(session.channel, { withMessage: true, withPresence: false });
+    signal?.throwIfAborted();
     await client.join(session.appId, session.channel, session.token, session.uid);
     clientJoined = true;
+    signal?.throwIfAborted();
     await client.publish(microphone);
+    signal?.throwIfAborted();
     callbacks.status('Listening');
     return { stop, mute: value => microphone.setMuted(value),
       say: text => jsonApi('/ride/say', { text, interrupt: false }, session.rideToken),
@@ -114,6 +134,7 @@ type BrowserRecognition = {
   onerror: ((event: { error: string }) => void) | null;
   onend: (() => void) | null;
   start(): void;
+  abort(): void;
 };
 
 export function listenOnce(language: string, heard: (text: string) => void, status: (value: string) => void) {
@@ -122,7 +143,10 @@ export function listenOnce(language: string, heard: (text: string) => void, stat
     webkitSpeechRecognition?: new () => BrowserRecognition;
   };
   const Recognition = browser.SpeechRecognition ?? browser.webkitSpeechRecognition;
-  if (!Recognition) return status('Voice input is unavailable here. Try a sample command.');
+  if (!Recognition) {
+    status('Voice input is unavailable here. Try a sample command.');
+    return;
+  }
   const recognition = new Recognition();
   recognition.lang = language === 'hinglish' ? 'en-IN' : language;
   let failed = false;
@@ -141,6 +165,10 @@ export function listenOnce(language: string, heard: (text: string) => void, stat
   } catch {
     status('Microphone is busy. Try again.');
   }
+  return () => {
+    recognition.onresult = recognition.onerror = recognition.onend = null;
+    recognition.abort();
+  };
 }
 
 export function speakPreview(text: string, language: string) {

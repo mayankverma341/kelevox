@@ -51,6 +51,6 @@ try {
       : String(m.content ?? '');
     console.log(`turn ${m.turn_id} ${m.role.padEnd(9)} ${what}`);
   }
-  await call('POST', '/agent/stop', { agentId: ride.agentId }).catch((e) => console.warn(e.message));
+  await call('POST', '/agent/stop', { agentId: ride.agentId }, ride.rideToken).catch((e) => console.warn(e.message));
   console.log('ride stopped');
 }

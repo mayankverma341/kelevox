@@ -23,7 +23,7 @@ import {
   WELCOME_BACK,
 } from './prompt.js';
 import { rideHasLinks } from './guardian.js';
-import { agentStarted, agentStopped, rideStarted } from './limits.js';
+import { agentStarted, agentStopped } from './limits.js';
 import { createRide, endRide, rideForAgent, rideForToken } from './rides.js';
 import { sendToRider } from './rtm.js';
 import { toolDefinitions } from './tools.js';
@@ -120,6 +120,9 @@ function buildLlm(ride, resumed) {
     systemMessages.push({ role: 'system', content: 'The rider selected ' + preferred + '. Reply in ' + preferred + ' for mixed or ambiguous turns. Preserve road names and customer message wording. Follow an explicit request for another language.' });
   }
   if (ride.platform === 'web') systemMessages.push({ role: 'system', content: 'This rider is on the browser. Use prepareSms for texts or prepareWhatsApp for explicit WhatsApp, then confirmPendingAction on clear approval or cancellation. An approved draft can be copied for SMS or opened in WhatsApp and sent there. Phone calls, direct SIM SMS, hands-free WhatsApp, and emergency SOS are available on Android.' });
+  if (ride.platform === 'android' && !ride.handsFreeWhatsApp) {
+    systemMessages.push({ role: 'system', content: 'This Android build uses WhatsApp drafts. Offer to open the draft and tell the rider to send it in WhatsApp when parked.' });
+  }
   if (config.callAnswer.enabled && ride.platform === 'android') systemMessages.push({ role: 'system', content: CALL_RULES });
   if (resumed) systemMessages.push({ role: 'system', content: RESUMED_CONTEXT });
   const common = {
@@ -162,7 +165,7 @@ function buildLlm(ride, resumed) {
  * Creates a fresh channel, a token for the rider, and starts the Pillion agent in it.
  * The agent only listens to this rider's uid and leaves 30 s after the rider disconnects.
  */
-export async function startRide({ platform = 'android', language = 'hinglish' } = {}) {
+export async function startRide({ platform = 'android', language = 'hinglish', handsFreeWhatsApp = false } = {}) {
   if (!config.publicBaseUrl) {
     throw new Error('PUBLIC_BASE_URL is not set: start cloudflared and put its https URL in backend/.env (tools need it).');
   }
@@ -179,6 +182,7 @@ export async function startRide({ platform = 'android', language = 'hinglish' } 
   });
 
   const ride = createRide({ channel, uid, platform, language });
+  ride.handsFreeWhatsApp = handsFreeWhatsApp;
   let agentId;
   try {
     agentId = await startAgent(ride, false);
@@ -186,7 +190,10 @@ export async function startRide({ platform = 'android', language = 'hinglish' } 
     endRide(ride);
     throw error;
   }
-  rideStarted();
+  ride.expiryTimer = setTimeout(() => {
+    void stopRide(agentId).catch(error => console.warn('[expiry] ' + describeError(error)));
+  }, Math.max(60, config.tokenExpirySeconds) * 1000);
+  ride.expiryTimer.unref();
   startRideTimer(ride);
 
   return {
@@ -265,12 +272,15 @@ function startRideTimer(ride) {
 
 async function endVoiceForTimeLimit(ride, minutes) {
   if (!rideForToken(ride.token)) return;
-  sendToRider(ride.uid, { object: 'pillion.notice', code: 'ride_time_limit', minutes }).catch((error) =>
+  if (ride.session) {
+    const said = await ride.session.say(RIDE_TIME_UP(minutes), { priority: 'INTERRUPT', interruptable: false })
+      .then(() => true, () => false);
+    if (said) await new Promise((resolve) => setTimeout(resolve, TIME_UP_LINE_MS));
+  }
+  if (!rideForToken(ride.token)) return;
+  await sendToRider(ride.uid, { object: 'pillion.notice', code: 'ride_time_limit', minutes }).catch((error) =>
     console.warn(`[limit] notice not sent: ${error.message}`),
   );
-  if (!ride.session) return; // family on the line: the agent is already off and stays off
-  await ride.session.say(RIDE_TIME_UP(minutes), { priority: 'INTERRUPT', interruptable: false }).catch(() => {});
-  await new Promise((resolve) => setTimeout(resolve, TIME_UP_LINE_MS));
   const agentId = ride.agentId;
   if (!agentId || !rideForToken(ride.token)) return;
   ride.session = null;

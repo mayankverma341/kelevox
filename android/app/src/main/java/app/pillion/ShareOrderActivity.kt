@@ -9,6 +9,8 @@ import androidx.lifecycle.lifecycleScope
 import app.pillion.order.ScanSource
 import app.pillion.order.loadOrderImage
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 
 /**
  * "Share → Pillion: scan order" from the delivery app. Reads the screenshot at once (the read
@@ -28,7 +30,14 @@ class ShareOrderActivity : ComponentActivity() {
             return
         }
         lifecycleScope.launch {
-            val image = runCatching { loadOrderImage(this@ShareOrderActivity, uri) }
+            val image = try {
+                Result.success(loadOrderImage(this@ShareOrderActivity, uri))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Result.failure(error)
+            }
+            coroutineContext.ensureActive()
             pillion.scanner.scan(ScanSource.Share) { image.getOrThrow() }
             startActivity(
                 Intent(this@ShareOrderActivity, MainActivity::class.java)

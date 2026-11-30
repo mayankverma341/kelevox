@@ -78,6 +78,7 @@ class GlassTab(val label: String, @DrawableRes val icon: Int, @DrawableRes val s
  */
 @Composable
 fun GlassTabBar(tabs: List<GlassTab>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    if (tabs.isEmpty()) return
     val reduced = Pillion.reducedMotion
     val haptics = LocalHapticFeedback.current
     // The glow's centre, in tabs (0 = first): a spring slides it, a finger drags it.
@@ -94,10 +95,10 @@ fun GlassTabBar(tabs: List<GlassTab>, selected: Int, onSelect: (Int) -> Unit, mo
     // slop the bar takes the gesture and the tap under it is cancelled.
     val drag = Modifier.pointerInput(tabs.size, reduced) {
         // One tab and the 4 dp gap after it.
-        val slot = (size.width + 4.dp.toPx()) / tabs.size
         val last = tabs.lastIndex.toFloat()
         val velocity = VelocityTracker()
         awaitEachGesture {
+            val slot = (size.width + 4.dp.toPx()) / tabs.size
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             velocity.resetTracking()
             var sliding = false

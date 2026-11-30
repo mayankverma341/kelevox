@@ -47,17 +47,22 @@ class SmsSender(context: Context) {
         suspendCancellableCoroutine { continuation ->
             val action = "${appContext.packageName}.SMS_SENT.${UUID.randomUUID()}"
             var remainingParts = 1
+            var cancelDelivery: (() -> Unit)? = null
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
                     Log.i(TAG, "SMS to …${number.takeLast(4)}: sent result $resultCode (OK = ${Activity.RESULT_OK})")
                     val accepted = resultCode == Activity.RESULT_OK
                     if (accepted && --remainingParts > 0) return
+                    if (!accepted) cancelDelivery?.invoke()
                     runCatching { appContext.unregisterReceiver(this) }
                     if (continuation.isActive) continuation.resume(accepted)
                 }
             }
             ContextCompat.registerReceiver(appContext, receiver, IntentFilter(action), ContextCompat.RECEIVER_NOT_EXPORTED)
-            continuation.invokeOnCancellation { runCatching { appContext.unregisterReceiver(receiver) } }
+            continuation.invokeOnCancellation {
+                cancelDelivery?.invoke()
+                runCatching { appContext.unregisterReceiver(receiver) }
+            }
 
             val sentIntent = PendingIntent.getBroadcast(
                 appContext, 0, Intent(action).setPackage(appContext.packageName), PendingIntent.FLAG_IMMUTABLE,
@@ -67,7 +72,12 @@ class SmsSender(context: Context) {
                 val parts = sms.divideMessage(message)
                 require(parts.isNotEmpty())
                 remainingParts = parts.size
-                val deliveryIntent = watchDelivery(parts.size, onDelivery)
+                val (deliveryIntent, cleanup) = watchDelivery(parts.size, onDelivery)
+                cancelDelivery = cleanup
+                if (!continuation.isActive) {
+                    cleanup()
+                    return@suspendCancellableCoroutine
+                }
                 if (parts.size == 1) {
                     sms.sendTextMessage(number, null, message, sentIntent, deliveryIntent)
                 } else {
@@ -78,15 +88,18 @@ class SmsSender(context: Context) {
             } catch (error: Exception) {
                 // No SIM, SMS disabled, invalid number, permission revoked…
                 Log.w(TAG, "SMS to …${number.takeLast(4)} not sent", error)
+                cancelDelivery?.invoke()
                 runCatching { appContext.unregisterReceiver(receiver) }
                 if (continuation.isActive) continuation.resume(false)
             }
         }
 
     /** Combines the carrier's delivery reports for all parts of one SMS. */
-    private fun watchDelivery(partCount: Int, onDelivery: (Boolean) -> Unit): PendingIntent {
+    private fun watchDelivery(partCount: Int, onDelivery: (Boolean) -> Unit): Pair<PendingIntent, () -> Unit> {
         val action = "${appContext.packageName}.SMS_DELIVERED.${UUID.randomUUID()}"
         var remainingParts = partCount
+        val handler = Handler(Looper.getMainLooper())
+        lateinit var cleanup: () -> Unit
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 val status = deliveryStatus(intent)
@@ -94,19 +107,21 @@ class SmsSender(context: Context) {
                 // 0x00–0x1F delivered, 0x20–0x3F carrier still trying, 0x40+ failed (3GPP TS 23.040).
                 if (status == null || status in 0x20..0x3F) return
                 if (status < 0x20 && --remainingParts > 0) return
-                runCatching { appContext.unregisterReceiver(this) }
+                cleanup()
                 onDelivery(status < 0x20)
             }
         }
         ContextCompat.registerReceiver(appContext, receiver, IntentFilter(action), ContextCompat.RECEIVER_NOT_EXPORTED)
         // Some carriers never send a report; stop listening after a while.
-        Handler(Looper.getMainLooper()).postDelayed(
-            { runCatching { appContext.unregisterReceiver(receiver) } },
-            DELIVERY_WAIT_MS,
-        )
+        val timeout = Runnable { cleanup() }
+        cleanup = {
+            handler.removeCallbacks(timeout)
+            runCatching { appContext.unregisterReceiver(receiver) }
+        }
+        handler.postDelayed(timeout, DELIVERY_WAIT_MS)
         // Mutable: Android puts the report PDU into this intent. The package keeps it explicit.
         val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
-        return PendingIntent.getBroadcast(appContext, 0, Intent(action).setPackage(appContext.packageName), flags)
+        return PendingIntent.getBroadcast(appContext, 0, Intent(action).setPackage(appContext.packageName), flags) to cleanup
     }
 
     private fun deliveryStatus(intent: Intent): Int? {

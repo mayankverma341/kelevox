@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite --host 0.0.0.0",
-    "build": "tsc --noEmit && vite build"
+    "dev": "vite --configLoader native --host 0.0.0.0",
+    "build": "tsc --noEmit && vite build --configLoader native"
   },
   "dependencies": {
     "agora-rtc-sdk-ng": "^4.24.8",

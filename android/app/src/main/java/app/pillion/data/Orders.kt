@@ -111,9 +111,9 @@ class ActiveOrderSource(context: Context) : OrderSource {
         _queue.value
     }
 
-    fun startDemoOrder() { _demoPending.value = _order.value.isDemo }
+    @Synchronized fun startDemoOrder() { _demoPending.value = _order.value.isDemo }
 
-    fun completeOrder(rideOrder: Order) {
+    @Synchronized fun completeOrder(rideOrder: Order) {
         _demoPending.value = false
         if (rideOrder.isDemo && _order.value.isDemo) restore()
         if (rideOrder.queueId.isNotBlank() && _queue.value.any { it.queueId == rideOrder.queueId }) {
@@ -121,7 +121,7 @@ class ActiveOrderSource(context: Context) : OrderSource {
         }
     }
 
-    fun set(order: Order): Order {
+    @Synchronized fun set(order: Order): Order {
         val saved = order.withQueueId()
         val orders = _queue.value
         val index = orders.indexOfFirst { it.queueId == saved.queueId }
@@ -137,11 +137,11 @@ class ActiveOrderSource(context: Context) : OrderSource {
         return saved
     }
 
-    fun select(queueId: String) {
+    @Synchronized fun select(queueId: String) {
         _queue.value.firstOrNull { it.queueId == queueId }?.let { set(it) }
     }
 
-    fun move(queueId: String, direction: Int) {
+    @Synchronized fun move(queueId: String, direction: Int) {
         val updated = _queue.value.toMutableList()
         val index = updated.indexOfFirst { it.queueId == queueId }
         val destination = index + direction
@@ -151,7 +151,7 @@ class ActiveOrderSource(context: Context) : OrderSource {
         _queue.value = updated
     }
 
-    fun remove(queueId: String) {
+    @Synchronized fun remove(queueId: String) {
         val updated = _queue.value.filterNot { it.queueId == queueId }
         val replaceCurrent = _order.value.queueId == queueId
         val replaceAside = _setAside.value?.queueId == queueId
@@ -169,7 +169,7 @@ class ActiveOrderSource(context: Context) : OrderSource {
     }
 
     /** Update a queued drop without changing the rider's current selection. */
-    fun updateDrop(of: Order, drop: DropLocation, area: String) {
+    @Synchronized fun updateDrop(of: Order, drop: DropLocation, area: String) {
         val saved = _queue.value.firstOrNull { it.queueId == of.queueId } ?: return
         if (saved.drop is DropLocation.Found && drop !is DropLocation.Found) return
         val located = saved.copy(drop = drop, dropArea = area)
@@ -186,7 +186,7 @@ class ActiveOrderSource(context: Context) : OrderSource {
     }
 
     /** The demo order; a scanned order is kept for [restore]. */
-    fun useDemo() {
+    @Synchronized fun useDemo() {
         val current = _order.value
         if (current.isDemo) return
         prefs.edit { putBoolean(KEY_DEMO, true) }
@@ -195,14 +195,14 @@ class ActiveOrderSource(context: Context) : OrderSource {
     }
 
     /** Back from the demo order to the scanned one. */
-    fun restore() {
+    @Synchronized fun restore() {
         _setAside.value?.let(::set)
     }
 
     /** The demo order's customer number for SMS/call tests: the rider's own second phone (Settings). */
     fun demoCustomerPhone(): String = seeded.activeOrder().customerPhone
 
-    fun setDemoCustomerPhone(number: String) {
+    @Synchronized fun setDemoCustomerPhone(number: String) {
         seeded.setCustomerPhone(number)
         if (_order.value.isDemo) _order.value = seeded.activeOrder()
     }

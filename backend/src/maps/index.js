@@ -9,6 +9,8 @@ export { MapsError, PLACE_CATEGORIES } from './common.js';
 //   placesNear     → [{ name | null, address, openNow | null, distanceMeters, durationSeconds | null, byRoad }]
 //   geocodeAddress → { status: 'found' | 'approximate' | 'ambiguous' | 'not_found', lat?, lng?, area?, label? }
 const providers = { geoapify, google };
+export const guidanceRoute = (origin, destination) => providers[config.maps.provider].guidanceRoute(origin, destination);
+export const reverseLocation = (point) => providers[config.maps.provider].reverseLocation(point);
 
 /** `destination` is an address, or a {lat, lng} point from geocodeAddress. */
 export const routeTo = (origin, destination) => providers[config.maps.provider].routeTo(origin, destination);

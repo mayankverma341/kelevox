@@ -47,7 +47,8 @@ export async function reverseLocation({ lat, lng, accuracy_m: accuracy }) {
 const geocoded = new Map();
 
 async function geocode(address, near) {
-  if (geocoded.has(address)) return geocoded.get(address);
+  const key = JSON.stringify([address, near.lat.toFixed(2), near.lng.toFixed(2)]);
+  if (geocoded.has(key)) return geocoded.get(key);
   const json = await fetchJson(
     url('/v1/geocode/search', {
       text: address,
@@ -61,7 +62,7 @@ async function geocode(address, near) {
   if (!hit) throw new MapsError('address_not_found');
   const point = { lat: hit.lat, lng: hit.lon };
   if (geocoded.size > 100) geocoded.clear();
-  geocoded.set(address, point);
+  geocoded.set(key, point);
   return point;
 }
 

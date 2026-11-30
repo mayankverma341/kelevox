@@ -380,7 +380,7 @@ fun DebugScanCard(onScan: (ScanSource, suspend () -> LoadedImage) -> Unit) {
             TextButton(onClick = {
                 onScan(ScanSource.TestImage) {
                     val bitmap = context.assets.open("$SAMPLES/$file").use(BitmapFactory::decodeStream)
-                    LoadedImage(bitmap, 0)
+                    LoadedImage(checkNotNull(bitmap) { "Unreadable sample image" }, 0)
                 }
             }) { Text(file) }
         }

@@ -1,4 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
+import { isIP } from 'node:net';
 import { config } from './config.js';
 
 // What keeps a public backend from spending the Agora / Sarvam / maps accounts without limit:
@@ -14,7 +15,15 @@ export function rateLimiter({ max, windowMs }) {
     const now = Date.now();
     const entry = hits.get(key);
     if (!entry || now - entry.start >= windowMs) {
-      if (hits.size > 10_000) hits.clear();
+      if (hits.size >= 10_000) {
+        // Entries are ordered by window creation. Preserve existing clients' usage at capacity.
+        for (const [oldKey, oldEntry] of hits) {
+          if (now - oldEntry.start < windowMs) break;
+          hits.delete(oldKey);
+        }
+        if (hits.size >= 10_000 && !entry) return false;
+      }
+      hits.delete(key);
       hits.set(key, { start: now, count: 1 });
       return true;
     }
@@ -28,12 +37,9 @@ export function rateLimiter({ max, windowMs }) {
  * cf-connecting-ip itself; other proxies append the client to x-forwarded-for.
  */
 export function clientIp(req) {
-  return (
-    req.get('cf-connecting-ip') ||
-    req.get('x-forwarded-for')?.split(',')[0].trim() ||
-    req.socket.remoteAddress ||
-    'unknown'
-  );
+  // Railway's public HTTP edge replaces this header. Only trust it within that deployment.
+  const edgeIp = process.env.RAILWAY_ENVIRONMENT_ID ? req.get('x-real-ip') : undefined;
+  return (edgeIp && isIP(edgeIp) ? edgeIp : req.ip) || req.socket.remoteAddress || 'unknown';
 }
 
 export const publicMode = () => Boolean(config.appKey);
@@ -83,8 +89,21 @@ export function refuseRideStart(req, activeRides) {
   return null;
 }
 
-export function rideStarted() {
-  currentUsage().rides += 1;
+let startingRides = 0;
+
+export function reserveRideStart(req, activeRides) {
+  const refusal = refuseRideStart(req, activeRides + startingRides);
+  if (refusal) return { refusal };
+  const day = currentUsage();
+  day.rides++;
+  startingRides++;
+  let settled = false;
+  return { finish(success) {
+    if (settled) return;
+    settled = true;
+    startingRides--;
+    if (!success) day.rides--;
+  } };
 }
 
 /** Every agent counts towards the day's minutes from its start until it is stopped. */

@@ -19,6 +19,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Voice actions: next-drop ETA and nearby places need the rider's position. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
@@ -103,7 +104,10 @@
         <service
             android:name=".ride.RideService"
             android:exported="false"
-            android:foregroundServiceType="microphone|location" />
+            android:foregroundServiceType="microphone|location|specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Continuous accelerometer and gyroscope crash detection during a rider-started delivery ride" />
+        </service>
 
         <service android:name=".navigation.NavigationUpdates" android:exported="false" />
 

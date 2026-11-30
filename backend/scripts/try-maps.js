@@ -5,10 +5,11 @@ import { config } from '../src/config.js';
 import { PLACE_CATEGORIES, placesNear, routeTo } from '../src/maps/index.js';
 
 const [kind, at, ...rest] = process.argv.slice(2);
-const [lat, lng] = String(at ?? '').split(',').map(Number);
+const [lat, lng] = String(at ?? '').split(',').map(value => value.trim() === '' ? NaN : Number(value));
 const usage = `Usage: node scripts/try-maps.js route <lat>,<lng> "<address>"
        node scripts/try-maps.js places <lat>,<lng> <${PLACE_CATEGORIES.join('|')}> ["<what, in English>"]`;
-if (!['route', 'places'].includes(kind) || !Number.isFinite(lat) || !Number.isFinite(lng) || !rest.length) {
+if (!['route', 'places'].includes(kind) || !Number.isFinite(lat) || Math.abs(lat) > 90 ||
+    !Number.isFinite(lng) || Math.abs(lng) > 180 || !rest.length) {
   console.log(usage);
   process.exit(1);
 }

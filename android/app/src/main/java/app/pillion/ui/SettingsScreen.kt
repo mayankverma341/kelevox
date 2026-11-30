@@ -72,7 +72,7 @@ fun SettingsRoute(onBack: () -> Unit) {
     var resumes by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumes++ }
     val batteryOk = remember(resumes) {
-        context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
+        context.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(context.packageName) ?: true
     }
     val colors = Pillion.colors
     BackHandler(onBack = onBack)
@@ -221,6 +221,11 @@ private fun AnswerCallsSwitch() {
     val context = LocalContext.current
     val prefs = context.pillion.uiPrefs
     val on by prefs.answerCalls.collectAsStateWithLifecycle()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (prefs.answerCalls.value && CALL_PERMISSIONS.any { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }) {
+            prefs.setAnswerCalls(false)
+        }
+    }
     var denied by rememberSaveable { mutableStateOf(false) }
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         val granted = CALL_PERMISSIONS.all { result[it] == true || context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }

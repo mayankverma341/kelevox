@@ -1,4 +1,5 @@
 import java.util.Properties
+import java.net.URI
 
 plugins {
     alias(libs.plugins.android.application)
@@ -21,10 +22,12 @@ val backendUrl: String = providers.gradleProperty("KELEVOX_BACKEND_URL").orNull
 // Release builds talk to one hosted backend (render.yaml). Override in android/local.properties.
 val releaseBackendUrl: String = providers.gradleProperty("KELEVOX_RELEASE_BACKEND_URL").orNull
     ?: localProperties.getProperty("KELEVOX_RELEASE_BACKEND_URL")
-    ?: localProperties.getProperty("KELEVOX_BACKEND_URL")
     ?: providers.gradleProperty("PILLION_RELEASE_BACKEND_URL").orNull
     ?: localProperties.getProperty("PILLION_RELEASE_BACKEND_URL")
-    ?: "https://localhost:3000"
+    ?: "https://kelevox-production.up.railway.app"
+require(runCatching { URI(releaseBackendUrl).let {
+    it.scheme == "https" && it.host != null && it.host !in setOf("localhost", "127.0.0.1", "10.0.2.2", "::1", "[::1]")
+} }.getOrDefault(false)) { "Set KELEVOX_RELEASE_BACKEND_URL to the public HTTPS backend." }
 
 // The hosted backend's APP_KEY (public mode). A speed bump, not a secret: it ships in the APK. Kept
 // out of git in android/local.properties (or the PILLION_APP_KEY environment variable).
@@ -51,8 +54,8 @@ android {
         applicationId = "app.kelevox"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "1.1.4"
+        versionCode = 7
+        versionName = "1.1.5"
 
         buildConfigField("String", "APP_KEY", "\"$appKey\"")
         buildConfigField("boolean", "NAVIGATION_CONFIGURED", navigationKey.isNotBlank().toString())

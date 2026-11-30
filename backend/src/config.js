@@ -18,7 +18,7 @@ export const config = {
     provider: env('LLM_PROVIDER', 'openai').toLowerCase(),
     maxTokens: Number(env('LLM_MAX_TOKENS', '300')),
     temperature: Number(env('LLM_TEMPERATURE', '0.6')),
-    openaiModel: env('OPENAI_MODEL', env('LLM_PROVIDER') === 'openai_byok' ? 'gpt-6-luna' : 'gpt-4o-mini'),
+    openaiModel: env('OPENAI_MODEL', env('LLM_PROVIDER').toLowerCase() === 'openai_byok' ? 'gpt-6-luna' : 'gpt-4o-mini'),
     openaiApiKey: env('OPENAI_API_KEY'),
   },
   gemini: {
@@ -111,6 +111,9 @@ export function validateConfig() {
     problems.push('PUBLIC_BASE_URL must be an https:// URL (Agora only calls HTTPS tools)');
   }
   if (!['geoapify', 'google'].includes(config.maps.provider)) problems.push('MAPS_PROVIDER must be "geoapify" or "google"');
+  if (!Number.isInteger(config.limits.startsPer10Min) || config.limits.startsPer10Min < 1) {
+    problems.push('MAX_STARTS_PER_10_MIN must be a positive whole number');
+  }
   if (config.appKey && config.appKey.length < 24) problems.push('APP_KEY must be at least 24 characters');
   for (const [name, value] of Object.entries({
     MAX_RIDE_MINUTES: config.limits.maxRideMinutes,

@@ -22,6 +22,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -176,10 +177,12 @@ private fun ContactRow(
 @Composable
 fun rememberContactPicker(store: EmergencyContacts, onMessage: (Int?) -> Unit): () -> Unit {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val launcher = rememberLauncherForActivityResult(PickPhoneNumber()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
         val before = store.contacts.value.size
-        val contact = context.readPickedContact(uri)
+        val contact = withContext(Dispatchers.IO) { context.readPickedContact(uri) }
         onMessage(
             when {
                 contact == null -> R.string.safety_contact_no_number
@@ -188,8 +191,9 @@ fun rememberContactPicker(store: EmergencyContacts, onMessage: (Int?) -> Unit): 
                 else -> R.string.safety_contact_exists
             }
         )
+        }
     }
-    return { launcher.launch(Unit) }
+    return { runCatching { launcher.launch(Unit) }.onFailure { onMessage(R.string.safety_contact_no_number) }; Unit }
 }
 
 /**
@@ -209,7 +213,7 @@ private fun Context.readPickedContact(uri: Uri): EmergencyContact? = runCatching
     contentResolver.query(uri, columns, null, null, null)?.use { cursor ->
         if (!cursor.moveToFirst()) return@use null
         val number = cursor.getString(1)?.filter { it.isDigit() || it == '+' }.orEmpty()
-        if (number.length < 7) return@use null
+        if (number.count(Char::isDigit) < 7) return@use null
         EmergencyContact(name = cursor.getString(0)?.takeIf { it.isNotBlank() } ?: number, number = number)
     }
 }.getOrNull()

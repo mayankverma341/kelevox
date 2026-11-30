@@ -40,6 +40,7 @@ test('Spoken call numbers are normalized without guessing incomplete or conflict
 
 test('a final voice approval confirms once even when Agora repeats the prepare or confirm tool', async (t) => {
   const ride = createRide({ channel: 'confirm-test', uid: 1, language: 'en-IN' });
+  ride.handsFreeWhatsApp = true;
   ride.session = { say: async () => {} };
   t.after(() => endRide(ride));
   const relays = [];

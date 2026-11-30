@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { config } from '../src/config.js';
+import { linkFor, registerLink, riderIsOk, updateLocation } from '../src/guardian.js';
+import { clientIp, rateLimiter, reserveRideStart } from '../src/limits.js';
+import { guidanceRoute, placesNear, reverseLocation } from '../src/maps/index.js';
+
+test('ride slots and daily usage are reserved before provider start completes', () => {
+  config.limits.maxConcurrentRides = 1;
+  config.limits.maxRidesPerDay = 1;
+  config.limits.ridesEnabled = true;
+  const request = (ip) => ({ ip, get: () => undefined });
+  const first = reserveRideStart(request('192.0.2.1'), 0);
+  assert.ok(first.finish);
+  assert.equal(reserveRideStart(request('192.0.2.2'), 0).refusal.error, 'server_busy');
+  first.finish(false);
+  const retry = reserveRideStart(request('192.0.2.3'), 0);
+  assert.ok(retry.finish);
+  retry.finish(true);
+  assert.equal(reserveRideStart(request('192.0.2.4'), 0).refusal.error, 'demo_limit_reached');
+});
+
+test('the rate limiter keeps existing counters when its key capacity is reached', () => {
+  const allow = rateLimiter({ max: 1, windowMs: 60_000 });
+  assert.equal(allow('existing'), true);
+  for (let i = 0; i < 10_000; i++) allow('key-' + i);
+  assert.equal(allow('new'), false);
+  assert.equal(allow('existing'), false);
+  assert.equal(clientIp({ ip: '192.0.2.5', get: () => undefined }), '192.0.2.5');
+});
+
+test('cancelled Guardian registration stays closed and new SOS updates only its own link', () => {
+  const ride = { token: 'test-ride', channel: 'test-channel', uid: 100000 };
+  const first = 'a'.repeat(22);
+  const second = 'b'.repeat(22);
+  const third = 'c'.repeat(22);
+  riderIsOk(ride, first);
+  assert.equal(registerLink(ride, { token: first }), 'bad_token');
+  assert.equal(registerLink(ride, { token: second }), null);
+  assert.equal(registerLink(ride, { token: third }), null);
+  updateLocation(ride, { lat: 28.61, lng: 77.20, ageMs: 0 }, third);
+  assert.equal(linkFor(second).location, null);
+  assert.equal(linkFor(third).location.lat, 28.61);
+  riderIsOk(ride, second);
+  assert.ok(linkFor(second).riderOkAt);
+  assert.equal(linkFor(third).riderOkAt, null);
+});
+
+test('Google mode supplies web instructions, reverse geocoding and human-readable place queries', async (t) => {
+  const previous = { ...config.maps };
+  config.maps.provider = 'google';
+  config.maps.googleApiKey = 'test-only';
+  t.after(() => Object.assign(config.maps, previous));
+  t.mock.method(globalThis, 'fetch', async (url, request) => {
+    const endpoint = String(url);
+    if (endpoint.startsWith('https://routes.googleapis.com/')) {
+      assert.match(request.headers['X-Goog-FieldMask'], /navigationInstruction/);
+      return Response.json({ routes: [{ duration: '30s', distanceMeters: 100, legs: [{ steps: [{
+        startLocation: { latLng: { latitude: 28.61, longitude: 77.21 } },
+        navigationInstruction: { instructions: 'Turn right' },
+        distanceMeters: 100,
+      }] }] }] });
+    }
+    if (endpoint.startsWith('https://places.googleapis.com/')) {
+      assert.equal(JSON.parse(request.body).textQuery, 'bike puncture repair');
+      return Response.json({ places: [] });
+    }
+    return Response.json({ status: 'OK', results: [{
+      formatted_address: 'Test address, Delhi',
+      address_components: [{ types: ['locality'], long_name: 'Delhi' }],
+    }] });
+  });
+  const from = { lat: 28.61, lng: 77.21 };
+  assert.equal((await guidanceRoute(from, { lat: 28.62, lng: 77.21 })).steps[0].text, 'Turn right');
+  assert.equal(await reverseLocation(from), 'Delhi');
+  assert.equal(await reverseLocation({ ...from, accuracy_m: 8 }), 'Test address, Delhi');
+  assert.deepEqual(await placesNear(from, { category: 'bike_repair' }), []);
+});

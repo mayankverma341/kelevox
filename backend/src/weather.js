@@ -24,6 +24,7 @@ export async function weatherAt({ lat, lng }) {
   weather ??= await fromOpenMeteo(lat, lng).catch((error) => {
     throw new WeatherError(`weather_unavailable: ${error.message}`);
   });
+  if (cache.size >= 256) cache.delete(cache.keys().next().value);
   cache.set(key, { at: Date.now(), weather });
   return weather;
 }

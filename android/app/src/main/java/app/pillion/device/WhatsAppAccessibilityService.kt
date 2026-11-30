@@ -23,6 +23,7 @@ internal object WhatsAppSend {
     private const val WINDOW_MS = 10_000L
     private var pending: Request? = null
     var serviceConnected = false
+    var activityVisible = false
 
     class Request(
         val targetPackage: String,
@@ -36,6 +37,7 @@ internal object WhatsAppSend {
 
     suspend fun open(context: Context, number: String, message: String, auto: Boolean, canSend: () -> Boolean): String =
         withContext(Dispatchers.Main.immediate) {
+            if (!activityVisible) return@withContext "whatsapp_open_kelevox"
             if (auto && context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) {
                 return@withContext "whatsapp_unlock_required"
             }
@@ -134,6 +136,7 @@ class WhatsAppAccessibilityService : AccessibilityService() {
     override fun onInterrupt() = WhatsAppSend.disarm()
 
     override fun onUnbind(intent: Intent?): Boolean {
+        handler.removeCallbacksAndMessages(null)
         WhatsAppSend.serviceConnected = false
         WhatsAppSend.disarm()
         return super.onUnbind(intent)

@@ -7,6 +7,7 @@ import app.pillion.data.EarningsDb
 import app.pillion.pillion
 import java.util.Calendar
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,6 +28,7 @@ class EarningsViewModel(application: Application) : AndroidViewModel(application
     private val db = application.pillion.db
     private val _week = MutableStateFlow<EarningsWeek?>(null)
     val week: StateFlow<EarningsWeek?> = _week.asStateFlow()
+    private var loadJob: Job? = null
 
     /** Reloads (the screen calls it on every return: a ride may have ended meanwhile). */
     fun refresh() = load(selected = _week.value?.selected ?: TODAY)
@@ -34,13 +36,15 @@ class EarningsViewModel(application: Application) : AndroidViewModel(application
     fun select(index: Int) = load(selected = index)
 
     private fun load(selected: Int) {
-        viewModelScope.launch {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             _week.value = withContext(Dispatchers.IO) {
                 val days = db.dailyTotals(DAYS)
-                val day = days[selected]
+                val index = selected.coerceIn(days.indices)
+                val day = days[index]
                 EarningsWeek(
                     days = days,
-                    selected = selected,
+                    selected = index,
                     trips = db.trips(day.dayStart, nextDay(day.dayStart)),
                     hasSample = db.hasSeededTrips(days.first().dayStart, nextDay(days.last().dayStart)),
                 )

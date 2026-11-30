@@ -39,6 +39,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.pillion.data.ThemeMode
 import app.pillion.device.RiderLocation
+import app.pillion.device.WhatsAppSend
 import app.pillion.order.ScanState
 import app.pillion.safety.SafetyState
 import app.pillion.ui.EarningsRoute
@@ -189,6 +190,16 @@ class MainActivity : ComponentActivity() {
                 // .sheet: 16 dp sides, 22 dp below; on home the Start button's 12 dp gap is above.
                 .padding(start = 16.dp, end = 16.dp, top = if (home) 0.dp else 8.dp, bottom = 22.dp),
         )
+    }
+
+    override fun onResume() {
+        super.onResume()
+        WhatsAppSend.activityVisible = true
+    }
+
+    override fun onPause() {
+        WhatsAppSend.activityVisible = false
+        super.onPause()
     }
 
     // A screenshot shared to Pillion: the ride screen shows it for checking.

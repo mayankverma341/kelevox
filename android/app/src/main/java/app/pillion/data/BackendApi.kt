@@ -81,7 +81,7 @@ class BackendApi(
 
     suspend fun startAgent(language: String = "hinglish"): RideCredentials {
         baseUrl = reachableBaseUrl()
-        val json = post("/agent/start", JSONObject().put("language", language))
+        val json = post("/agent/start", JSONObject().put("language", language).put("handsFreeWhatsApp", BuildConfig.DEBUG))
         return RideCredentials(
             appId = json.getString("appId"),
             channel = json.getString("channel"),
@@ -96,8 +96,12 @@ class BackendApi(
         )
     }
 
-    suspend fun stopAgent(agentId: String) {
-        post("/agent/stop", JSONObject().put("agentId", agentId))
+    suspend fun stopAgent(ride: RideCredentials) {
+        try {
+            post("/agent/stop", JSONObject().put("agentId", ride.agentId), ride.rideToken)
+        } catch (error: BackendException) {
+            if (error.code != "unknown_or_ended_ride") throw error
+        }
     }
 
     suspend fun reportLatency(line: String) {
@@ -141,8 +145,8 @@ class BackendApi(
     }
 
     /** The rider's latest fix for the family's page (null: no fix, still here). False once no link is live. */
-    suspend fun postGuardianLocation(rideToken: String, fix: Location?, ageMs: Long): Boolean {
-        val body = JSONObject()
+    suspend fun postGuardianLocation(rideToken: String, token: String, fix: Location?, ageMs: Long): Boolean {
+        val body = JSONObject().put("token", token)
         fix?.let {
             body.put("lat", it.latitude).put("lng", it.longitude).put("ageMs", ageMs)
             if (it.hasAccuracy()) body.put("accuracyM", it.accuracy.toDouble())
@@ -151,8 +155,8 @@ class BackendApi(
     }
 
     /** The rider tapped I'M OK NOW: the family's page says so and stops following the rider. */
-    suspend fun guardianRiderOk(rideToken: String) {
-        post("/ride/guardian/ok", JSONObject(), rideToken, connectTimeoutMs = 3_000, readTimeoutMs = 5_000)
+    suspend fun guardianRiderOk(rideToken: String, token: String) {
+        post("/ride/guardian/ok", JSONObject().put("token", token), rideToken, connectTimeoutMs = 3_000, readTimeoutMs = 5_000)
     }
 
     /** Family joined (any) or left (all) the channel: the backend stops or brings back the agent. */

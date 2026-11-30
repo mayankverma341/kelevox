@@ -2,8 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { config, configWarnings, mapsConfigured, validateConfig } from './config.js';
-import { geocodeAddress, MapsError, PLACE_CATEGORIES, placesNear } from './maps/index.js';
-import { guidanceRoute } from './maps/geoapify.js';
+import { geocodeAddress, guidanceRoute, MapsError, PLACE_CATEGORIES, placesNear } from './maps/index.js';
 import { weatherAt } from './weather.js';
 import { activeAgentCount, familyPresence, startRide, stopAllRides, stopRide } from './agora.js';
 import {
@@ -25,11 +24,11 @@ import {
   hasAppKey,
   publicMode,
   rateLimiter,
-  refuseRideStart,
+  reserveRideStart,
   rideCallAllowed,
   translateAllowed,
 } from './limits.js';
-import { answerFromPhone, liveRideCount, newestRide, rideForToken } from './rides.js';
+import { answerFromPhone, newestRide, rideForToken } from './rides.js';
 import { callEndedThink, callRingingThink } from './prompt.js';
 import { onRiderTurn, replyLanguage, runTool } from './tools.js';
 import { toEnglish } from './translate.js';
@@ -44,10 +43,12 @@ try {
 for (const warning of configWarnings()) console.warn(`[config] ${warning}`);
 
 const app = express();
+const trustProxyHops = Number(process.env.TRUST_PROXY_HOPS ?? 0);
+if (Number.isInteger(trustProxyHops) && trustProxyHops > 0) app.set('trust proxy', trustProxyHops);
 app.use(express.json({ limit: '10kb' }));
 
 const webLive = process.env.WEB_LIVE_ENABLED === 'true';
-const webMaps = () => webLive && Boolean(config.maps.geoapifyApiKey);
+const webMaps = () => webLive && mapsConfigured();
 const webVoice = () => webLive && voiceReady && config.limits.ridesEnabled;
 const webRequests = rateLimiter({ max: 30, windowMs: 60_000 });
 function webLimit(req, res, next) {
@@ -73,7 +74,7 @@ app.post('/web/route', webLimit, async (req, res) => {
       ? await geocodeAddress(destination, { area: locality, near: origin }) : destination;
     if (!validPoint(target)) return res.status(422).json({ error: 'The delivery address could not be located.' });
     const route = await guidanceRoute(origin, target);
-    res.json(target.status === 'approximate' ? { ...route, approximate: true } : route);
+    res.json({ ...route, destination: { lat: target.lat, lng: target.lng }, ...(target.status === 'approximate' && { approximate: true }) });
   } catch {
     res.status(424).json({ error: 'Directions are unavailable right now.' });
   }
@@ -86,7 +87,7 @@ app.post('/web/nearby', webLimit, async (req, res) => {
     return res.status(400).json({ error: 'Choose a supported place type and allow location.' });
   }
   try {
-    res.json(await placesNear(origin, { category, query: category }));
+    res.json(await placesNear(origin, { category }));
   } catch {
     res.status(424).json({ error: 'Nearby results are unavailable right now.' });
   }
@@ -134,13 +135,20 @@ function appOnly(req, res, next) {
 
 function localOnly(req, res, next) {
   const viaTunnel = Boolean(req.get('cf-ray') || req.get('cf-connecting-ip'));
-  if (viaTunnel && !config.allowPublicRideStart) {
+  if (viaTunnel || req.get('x-forwarded-for') || process.env.RAILWAY_ENVIRONMENT_ID || process.env.RENDER === 'true') {
     return res.status(403).json({ error: 'Not available through the public tunnel.' });
   }
-  if (!viaTunnel && !isPrivateAddress(req.socket.remoteAddress)) {
+  if (!isPrivateAddress(req.socket.remoteAddress)) {
     return res.status(403).json({ error: 'Only available on the local network.' });
   }
   return next();
+}
+
+function rideAppAccess(req, res, next) {
+  if (!publicMode() && config.allowPublicRideStart && isPrivateAddress(req.socket.remoteAddress) &&
+      (req.get('cf-ray') || req.get('cf-connecting-ip')) &&
+      !process.env.RAILWAY_ENVIRONMENT_ID && process.env.RENDER !== 'true') return next();
+  return appOnly(req, res, next);
 }
 
 // Loopback, RFC 1918 and link-local addresses (IPv4, or IPv4-mapped IPv6 as Node reports them).
@@ -241,7 +249,7 @@ app.post(
       console.log(`${tag} ended${call ? ` ${Math.round((Date.now() - call.at) / 1000)} s after ringing` : ''} (${answered ? 'answered' : 'not answered'})`);
       // Back from a call the rider took: one short line. Declined or missed: nothing to say.
       if (answered && ride.session) {
-        await ride.session.think(callEndedThink(replyLanguage(ride.turn) === 'English only')).catch((error) => console.warn(`${tag} ended think failed: ${describe(error)}`));
+        await ride.session.think(callEndedThink((replyLanguage(ride.turn) ?? (ride.language === 'en-IN' ? 'English only' : '')) === 'English only')).catch((error) => console.warn(`${tag} ended think failed: ${describe(error)}`));
       }
       return res.json({ ok: true });
     }
@@ -255,7 +263,7 @@ app.post(
     const startedAt = Date.now();
     try {
       // Ask now, whatever Kelevox is doing; the ringtone mustn't cut the question off.
-      await ride.session.think(callRingingThink(call, replyLanguage(ride.turn) === 'English only'), {
+      await ride.session.think(callRingingThink(call, (replyLanguage(ride.turn) ?? (ride.language === 'en-IN' ? 'English only' : '')) === 'English only'), {
         on_listening_action: 'interrupt',
         on_thinking_action: 'interrupt',
         on_speaking_action: 'interrupt',
@@ -292,7 +300,7 @@ app.post(
 
 // The rider set a scanned order: where is its drop? Asked before or during a ride, so it needs no
 // ride token; the same access as starting a ride (it spends the maps quota), rate-limited per IP.
-app.post('/order/geocode', appOnly, findDeliveryPoint);
+app.post('/order/geocode', rideAppAccess, findDeliveryPoint);
 app.post('/web/geocode', webLimit, (req, res) => {
   if (!webMaps()) return res.status(503).json({ error: 'maps_not_configured' });
   return findDeliveryPoint(req, res);
@@ -302,9 +310,7 @@ async function findDeliveryPoint(req, res) {
   if (!geocodeAllowed(req)) return res.status(429).json({ error: 'slow_down' });
   const address = String(req.body?.address ?? '').trim().slice(0, 300);
   const area = String(req.body?.area ?? '').trim().slice(0, 80) || null;
-  const lat = Number(req.body?.near?.lat);
-  const lng = Number(req.body?.near?.lng);
-  const near = Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
+  const near = validPoint(req.body?.near) ? req.body.near : null;
   if (!address) return res.status(400).json({ error: 'address is required' });
   if (!mapsConfigured()) return res.status(503).json({ error: 'maps_not_configured' });
   const startedAt = Date.now();
@@ -340,14 +346,14 @@ app.post(
   '/ride/guardian/location',
   guardianOnly,
   withRide((ride, req, res) => {
-    const lat = Number(req.body?.lat);
-    const lng = Number(req.body?.lng);
-    if (Number.isFinite(lat) && Number.isFinite(lng)) {
-      updateLocation(ride, { lat, lng, accuracyM: Number(req.body?.accuracyM), ageMs: Number(req.body?.ageMs) });
+    const token = req.body?.token;
+    if (validPoint(req.body)) {
+      const { lat, lng, accuracyM, ageMs } = req.body;
+      updateLocation(ride, { lat, lng, accuracyM, ageMs }, token);
     } else {
-      touchLinks(ride);
+      touchLinks(ride, token);
     }
-    res.json({ live: rideHasLinks(ride) });
+    res.json({ live: rideHasLinks(ride, token) });
   }),
 );
 
@@ -355,8 +361,8 @@ app.post(
 app.post(
   '/ride/guardian/ok',
   guardianOnly,
-  withRide((ride, _req, res) => {
-    riderIsOk(ride);
+  withRide((ride, req, res) => {
+    riderIsOk(ride, req.body?.token);
     res.json({ ok: true });
   }),
 );
@@ -405,7 +411,7 @@ app.get('/g/:token/status', publicPage, (req, res) => {
 
 app.post('/g/:token/join', publicPage, (req, res) => {
   const link = liveLink(req);
-  if (!link) return res.status(410).json({ error: 'expired' });
+  if (!link || link.riderOkAt || !rideForToken(link.rideToken)) return res.status(410).json({ error: 'expired' });
   const credentials = joinCredentials(link);
   if (!credentials) return res.status(429).json({ error: 'slow_down' });
   console.log(`[guardian] link ${shortId(link.token)}: family joining`);
@@ -451,6 +457,7 @@ app.get(
   '/debug/history',
   debugOnly,
   withRide(async (ride, _req, res) => {
+    if (!ride.session) return res.status(409).json({ error: 'voice_not_running' });
     try {
       res.json(await ride.session.getHistory());
     } catch (error) {
@@ -459,19 +466,21 @@ app.get(
   }),
 );
 
-app.post('/agent/start', appOnly, async (req, res) => {
+app.post('/agent/start', rideAppAccess, async (req, res) => {
   if (!voiceReady) return res.status(503).json({ error: 'Live voice needs provider credentials and a public HTTPS callback.' });
-  const refused = refuseRideStart(req, liveRideCount());
+  const { refusal: refused, finish } = reserveRideStart(req, activeAgentCount());
   if (refused) {
     console.log(`[start] refused: ${refused.error}`);
     return res.status(refused.status).json({ error: refused.error });
   }
   const startedAt = Date.now();
   try {
-    const ride = await startRide({ language: safeLanguage(req.body?.language) });
+    const ride = await startRide({ language: safeLanguage(req.body?.language), handsFreeWhatsApp: req.body?.handsFreeWhatsApp === true });
+    finish(true);
     console.log(`[start] agent=${ride.agentId} channel=${ride.channel} uid=${ride.uid} in ${Date.now() - startedAt} ms (jev ${jevEnabled() ? 'on' : 'off'})`);
     res.json(ride);
   } catch (error) {
+    finish(false);
     console.error(`[start] failed: ${describe(error)}`);
     // 424, not 502: Cloudflare swaps an origin's 502 for its own HTML page. No Agora detail in public mode.
     res.status(424).json({ error: 'Could not start the Kelevox agent.', ...(publicMode() ? {} : { detail: describe(error) }) });
@@ -484,11 +493,15 @@ function safeLanguage(value) {
 
 app.post('/web/agent/start', webLimit, async (req, res) => {
   if (!webVoice()) return res.status(503).json({ error: 'Live browser voice is disabled.' });
-  const refused = refuseRideStart(req, liveRideCount());
+  const { refusal: refused, finish } = reserveRideStart(req, activeAgentCount());
   if (refused) return res.status(refused.status).json({ error: refused.error });
   try {
-    res.json(await startRide({ platform: 'web', language: safeLanguage(req.body?.language) }));
+    const ride = await startRide({ platform: 'web', language: safeLanguage(req.body?.language) });
+    finish(true);
+    if (res.destroyed) { await stopRide(ride.agentId); return; }
+    res.json(ride);
   } catch (error) {
+    finish(false);
     console.warn('[web] agent start failed: ' + describe(error));
     res.status(424).json({ error: 'Could not connect live voice.' });
   }
@@ -504,11 +517,12 @@ app.post('/web/agent/stop', withRide(async (ride, _req, res) => {
   }
 }));
 
-app.post('/agent/stop', appOnly, async (req, res) => {
+app.post('/agent/stop', withRide(async (ride, req, res) => {
   const agentId = req.body?.agentId;
   if (typeof agentId !== 'string' || !agentId.trim()) {
     return res.status(400).json({ error: 'agentId is required.' });
   }
+  if (ride.platform !== 'android' || !ride.agentIds.has(agentId)) return res.status(403).json({ error: 'agent_not_owned' });
   try {
     await stopRide(agentId);
     console.log(`[stop] agent=${agentId}`);
@@ -518,7 +532,7 @@ app.post('/agent/stop', appOnly, async (req, res) => {
     // 424, not 502: Cloudflare swaps an origin's 502 for its own HTML page. No Agora detail in public mode.
     res.status(424).json({ error: 'Could not stop the Kelevox agent.', ...(publicMode() ? {} : { detail: describe(error) }) });
   }
-});
+}));
 
 const secrets = [
   config.agora.appCertificate,
@@ -549,7 +563,7 @@ function describe(error) {
 app.use(express.static(fileURLToPath(new URL('../../web/dist/', import.meta.url))));
 
 const server = app.listen(config.port, config.host, () => {
-  console.log(`Kelevox backend on http://${config.host}:${config.port} (voice: ${config.voiceStack}, llm: ${config.llm.provider === 'openai' ? config.llm.openaiModel : config.gemini.model})`);
+  console.log(`Kelevox backend on http://${config.host}:${config.port} (voice: ${config.voiceStack}, llm: ${config.llm.provider === 'gemini' ? config.gemini.model : config.llm.openaiModel})`);
 });
 
 // Don't leave agents running (and billing) when the server stops: Ctrl+C locally, SIGTERM from the

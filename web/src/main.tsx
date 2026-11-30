@@ -62,6 +62,8 @@ function App() {
   const rideOrderId = useRef<string>(undefined);
   const breakReminder = useRef(false);
   const session = useRef<VoiceSession>(undefined);
+  const voiceStart = useRef<AbortController>(undefined);
+  const stopRecognition = useRef<() => void>(undefined);
   const connecting = useRef(false);
   const voiceHost = useRef<HTMLDialogElement>(null);
   const imagePicker = useRef<HTMLInputElement>(null);
@@ -101,7 +103,11 @@ function App() {
     if (sessionMode === 'preview') speakPreview(reminder, language);
   }, [active, elapsed, sessionMode, language]);
   useEffect(() => {
-    const stopOnPageExit = () => { void session.current?.stop(); };
+    const stopOnPageExit = () => {
+      voiceStart.current?.abort();
+      stopRecognition.current?.();
+      void session.current?.stop();
+    };
     window.addEventListener('pagehide', stopOnPageExit);
     return () => {
       window.removeEventListener('pagehide', stopOnPageExit);
@@ -140,14 +146,15 @@ function App() {
   useEffect(() => {
     if (!activeRoute || activeRoute.route.sample || !navigator.geolocation) return;
     const { order, route } = activeRoute;
-    const next = route.steps[activeRoute.step];
-    if (!next) return;
+    if (!route.steps[activeRoute.step]) return;
+    const completionPoint = route.steps[activeRoute.step + 1]?.point ?? route.destination ?? order.point;
+    if (!completionPoint) return;
     let advanced = false;
     let closest = Infinity;
     const tracking = navigator.geolocation.watchPosition(position => {
       if (advanced || position.coords.accuracy > 60) return;
       const point = { lat: position.coords.latitude, lng: position.coords.longitude };
-      const distance = metresBetween(point, next.point);
+      const distance = metresBetween(point, completionPoint);
       closest = Math.min(closest, distance);
       if (distance <= 38) {
         advanced = true;
@@ -207,7 +214,7 @@ function App() {
           'mr-IN': remaining + ' डिलिव्हरी बाकी आहेत.',
         };
         respond((local[language] ?? remaining + (remaining === 1 ? ' delivery' : ' deliveries') + ' pending.') + (brief ? ' ' + brief + '.' : ''));
-      } else if (/earn|completed (?:rides|deliveries)|how many rides|kamay|kama[iy]|कमाई|कमाया|कमाव|ಗಳಿಸಿ|ಗಳಿಕೆ/i.test(words)) {
+      } else if (/earn|how much did i (?:make|made)|completed (?:rides|deliveries)|how many rides|kamay|kama[iy]|कमाई|कमाया|कमाव|ಗಳಿಸಿ|ಗಳಿಕೆ/i.test(words)) {
         const yesterday = /yesterday|कल|काल/i.test(words);
         const totals = yesterday ? summary.yesterday_full_day : summary.today;
         const amount = totals.earned_rupees;
@@ -337,6 +344,8 @@ function App() {
   async function startRide() {
     if (connecting.current || sessionMode === 'live') return;
     connecting.current = true;
+    const controller = new AbortController();
+    voiceStart.current = controller;
     setTab('Ride');
     setLines([]);
     setNotice('');
@@ -348,6 +357,7 @@ function App() {
     setStatus('Connecting');
     try {
       const available = await jsonApi<Capabilities>('/web/capabilities');
+      controller.signal.throwIfAborted();
       setCapabilities(available);
       if (!available.voice) throw new Error('The server reports live voice is unavailable.');
       session.current = await startLiveVoice({
@@ -361,19 +371,23 @@ function App() {
           setDraft(undefined);
           setNotice('The voice session ended. Tap Start ride to reconnect.');
         },
-      }, language);
+      }, language, controller.signal);
       setSessionMode('live');
     } catch (error) {
+      if (controller.signal.aborted) return;
       setSessionMode('idle');
       setStatus('Voice offline');
       const detail = error instanceof Error ? error.message : 'Connection failed.';
       setNotice('Live voice could not connect. ' + detail + ' Tap Start ride to retry.');
     } finally {
+      if (voiceStart.current === controller) voiceStart.current = undefined;
       connecting.current = false;
     }
   }
 
   function endRide() {
+    stopRecognition.current?.();
+    stopRecognition.current = undefined;
     const completed = orders.find(order => order.id === rideOrderId.current);
     if (completed && (sessionMode === 'live' || completed.sample)) completeOrder(completed);
     else setNotice(sessionMode === 'live' ? 'Ride ended.' : 'Preview ended.');
@@ -421,7 +435,7 @@ function App() {
     const payout = Number(data.get('payout') ?? 0);
     if (!name || !address || !Number.isFinite(payout) || payout < 0) return;
     const customerPhone = String(data.get('phone') ?? '').trim();
-    const order = { id: crypto.randomUUID(), name, address, area, payout, customerPhone };
+    const order = { id: globalThis.crypto?.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'), name, address, area, payout, customerPhone };
     setOrders(current => [...current, order]);
     setSelected(order.id);
     if (active) rideOrderId.current = order.id;
@@ -435,7 +449,7 @@ function App() {
     if (rideOrderId.current === order.id) rideOrderId.current = undefined;
     setOrders(current => current.filter(item => item.id !== order.id));
     if (activeRoute?.order.id === order.id) setActiveRoute(undefined);
-    if (draft?.recipient === order.name) setDraft(undefined);
+    if (draft?.orderRef === order.id) setDraft(undefined);
     setNotice('Delivery removed.');
   }
 
@@ -509,7 +523,7 @@ function App() {
               <p className="draft-copy">{draft.text}</p>
               {draft.approved ? <div className="order-actions">
                 {draft.kind === 'whatsapp' && (draftLink ? <a className="button secondary" href={draftLink} target="_blank" rel="noreferrer">Open WhatsApp</a> : <p className="muted">A valid number for this customer is needed to open WhatsApp.</p>)}
-                <button className="button secondary" onClick={() => void navigator.clipboard.writeText(draft.text).then(() => setNotice('Message copied.')).catch(() => setNotice('Clipboard access unavailable. Select the message to copy it.'))}>Copy message</button>
+                <button className="button secondary" onClick={() => void (navigator.clipboard?.writeText(draft.text) ?? Promise.reject()).then(() => setNotice('Message copied.')).catch(() => setNotice('Clipboard access unavailable. Select the message to copy it.'))}>Copy message</button>
                 {draft.kind !== 'whatsapp' && <p className="muted">Direct SMS sending is available on Android.</p>}
               </div> : sessionMode === 'live'
                 ? <p className="muted">Say yes to approve this draft or say cancel.</p>
@@ -558,7 +572,7 @@ function App() {
             </section>
           </div>
           <section className="panel voice-panel" aria-labelledby="voice-title">
-            <div className="voice-heading"><div className="section-icon"><Headphones size={21} /></div><div><h2 id="voice-title">Voice copilot</h2><p>{languages[language]} · {active ? new Date(elapsed * 1000).toISOString().slice(14, 19) : 'Ready when you are'}</p></div><span className="inline-voice-mode">{sessionMode === 'live' ? 'Live' : sessionMode === 'preview' ? 'Preview' : status}</span></div>
+            <div className="voice-heading"><div className="section-icon"><Headphones size={21} /></div><div><h2 id="voice-title">Voice copilot</h2><p>{languages[language]} · {active ? [Math.floor(elapsed / 60), elapsed % 60].map(part => String(part).padStart(2, '0')).join(':') : 'Ready when you are'}</p></div><span className="inline-voice-mode">{sessionMode === 'live' ? 'Live' : sessionMode === 'preview' ? 'Preview' : status}</span></div>
             <div className="orb-stage">
               <div className="orb-orbit first" /><div className="orb-orbit second" />
               <div className={'orb ' + (status.toLowerCase() === 'listening' ? 'listening' : '')}><AudioLines size={64} strokeWidth={1.25} aria-hidden="true" /></div>
@@ -571,7 +585,10 @@ function App() {
                   void session.current?.mute(next).then(() => {
                     setMuted(next); setStatus(next ? 'Muted' : 'Listening');
                   }).catch(() => setStatus('Microphone unavailable'));
-                } else listenOnce(language, text => void runCommand(text), setStatus);
+                } else {
+                  stopRecognition.current?.();
+                  stopRecognition.current = listenOnce(language, text => void runCommand(text), setStatus);
+                }
               }}>{muted ? <MicOff size={21} /> : <Mic size={21} />}{talkLabel}</button>
               <button className="button secondary end" onClick={endRide}>End ride</button>
             </div> : <div className="ride-actions">

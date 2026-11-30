@@ -166,6 +166,7 @@ class SafetyMonitor(
     private var rideJob: Job? = null
     private var alertJob: Job? = null
     private var sosLogId: Long? = null
+    private var finishingSos = false
     private var sosFix: SosFix? = null
     private var sosLink: String? = null
     /** The phone is speaking through its loudspeaker: transcripts now may be Pillion's own words. */
@@ -204,9 +205,11 @@ class SafetyMonitor(
         rideJob?.cancel()
         rideJob = null
         voice = null
-        liveGuardian = null
         fatigue = null
-        if (_state.value == SafetyState.Idle) stopRideService()
+        if (_state.value == SafetyState.Idle && !finishingSos) {
+            liveGuardian = null
+            stopRideService()
+        }
     }
 
     /** Once per ride: without an emergency contact the SOS can't work. */
@@ -278,8 +281,8 @@ class SafetyMonitor(
         val problem = sosProblem()
         if (problem != null) {
             // By voice, the agent tells the rider what's wrong (from the tool result).
-            scope.launch { failWith(trigger, problem, speak = trigger != SosTrigger.Voice) }
             enterAlert()
+            scope.launch { failWith(trigger, problem, speak = trigger != SosTrigger.Voice) }
             return if (problem == SosProblem.NoContacts) ManualSosResult.NoContacts else ManualSosResult.NoSmsPermission
         }
         startCountdown(trigger, config.manualCountdownMs)
@@ -443,18 +446,32 @@ class SafetyMonitor(
         alarm.stopAlert()
         val told = sos.contacts.filter { it.reached }
         runCatching { liveGuardian?.riderOk() }
-        setIdle()
         if (told.isEmpty()) {
+            setIdle()
             db.addSafetyEvent(KIND_SOS_ENDED, "Rider closed the SOS screen")
             return
         }
+        finishingSos = true
+        setIdle()
+        wakeLock.acquire(30_000L)
         scope.launch {
+          try {
             val text = SosMessages.riderOk(contacts.riderName.value, System.currentTimeMillis())
             val results = sendToAll(told.map { it.contact }, trackDelivery = false) { text }
             val ok = results.count { it }
             db.addSafetyEvent(KIND_SOS_ENDED, "Rider pressed I'M OK NOW; told $ok of ${told.size} contacts")
             emit(if (ok > 0) "✓ Told $ok ${if (ok == 1) "contact" else "contacts"} you're OK" else "✗ Couldn't tell your contacts you're OK", failed = ok == 0)
             if (ok > 0) say(SafetyLine.RIDER_OK_TOLD, interrupt = true)
+          } finally {
+            finishingSos = false
+            if (_state.value == SafetyState.Idle) {
+                releaseWakeLock()
+                if (!rideActive) {
+                    liveGuardian = null
+                    stopRideService()
+                }
+            }
+          }
         }
     }
 
@@ -568,7 +585,10 @@ class SafetyMonitor(
         _state.value = SafetyState.Idle
         sosLogId = null
         releaseWakeLock()
-        if (!rideActive) stopRideService()
+        if (!rideActive && !finishingSos) {
+            liveGuardian = null
+            stopRideService()
+        }
     }
 
     private fun stopRideService() {

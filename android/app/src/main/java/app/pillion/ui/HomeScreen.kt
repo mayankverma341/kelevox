@@ -202,7 +202,7 @@ private fun CapsuleButton(@DrawableRes icon: Int, description: String, onClick: 
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(44.dp)
+            .size(48.dp)
             .clip(CircleShape)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
@@ -422,13 +422,16 @@ internal fun HomeGlassCard(
             }
             .cssShadows(shape, c.cardShadows),
     ) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && rootSize != IntSize.Zero) {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val effect = remember(density) { backdropEffect(with(density) { 26.dp.toPx() }, 1.8f) }
             Box(
                 Modifier
                     .matchParentSize()
                     .clip(shape)
-                    .graphicsLayer { renderEffect = backdropEffect(26.dp.toPx(), 1.8f) }
+                    .graphicsLayer { renderEffect = effect }
                     .drawBehind {
+                        if (rootSize.width <= 0 || rootSize.height <= 0) return@drawBehind
                         translate(-inRoot.x, -inRoot.y) {
                             behind(Size(rootSize.width.toFloat(), rootSize.height.toFloat()), inRoot)
                         }

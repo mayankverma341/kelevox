@@ -72,15 +72,26 @@ fun OrderCameraRoute(onCaptured: (ScanSource, suspend () -> LoadedImage) -> Unit
                 .build()
         }
     }
-    val executor = remember { Executors.newSingleThreadExecutor() }
-    DisposableEffect(lifecycleOwner) {
+    val executor = remember(lifecycleOwner) { Executors.newSingleThreadExecutor() }
+    val disposed = remember(lifecycleOwner) { java.util.concurrent.atomic.AtomicBoolean() }
+    DisposableEffect(lifecycleOwner, executor) {
         controller.bindToLifecycle(lifecycleOwner)
         onDispose {
+            disposed.set(true)
             controller.unbind()
             executor.shutdown()
         }
     }
-    var capturing by remember { mutableStateOf(false) }
+    var capturing by remember(lifecycleOwner) { mutableStateOf(false) }
+    val main = ContextCompat.getMainExecutor(context)
+    fun captureFailed() {
+        main.execute {
+            if (!disposed.get()) {
+                capturing = false
+                Toast.makeText(context, failed, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
     BackHandler(onBack = onClose)
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -116,20 +127,28 @@ fun OrderCameraRoute(onCaptured: (ScanSource, suspend () -> LoadedImage) -> Unit
                 Surface(
                     onClick = {
                         capturing = true
-                        controller.takePicture(executor, object : ImageCapture.OnImageCapturedCallback() {
+                        runCatching { controller.takePicture(main, object : ImageCapture.OnImageCapturedCallback() {
                             override fun onCaptureSuccess(image: ImageProxy) {
                                 // Off the main thread: decode, then let go of the camera frame at once.
-                                val loaded = image.use { LoadedImage(it.toBitmap(), it.imageInfo.rotationDegrees) }
-                                ContextCompat.getMainExecutor(context).execute { onCaptured(ScanSource.Camera) { loaded } }
+                                if (disposed.get()) {
+                                    image.close()
+                                    return
+                                }
+                                runCatching { executor.execute {
+                                    val loaded = runCatching { image.use {
+                                        if (disposed.get()) null else LoadedImage(it.toBitmap(), it.imageInfo.rotationDegrees)
+                                    } }.getOrElse { captureFailed(); null } ?: return@execute
+                                    main.execute {
+                                        if (disposed.get()) loaded.bitmap.recycle()
+                                        else onCaptured(ScanSource.Camera) { loaded }
+                                    }
+                                } }.onFailure { image.close(); captureFailed() }
                             }
 
                             override fun onError(exception: ImageCaptureException) {
-                                ContextCompat.getMainExecutor(context).execute {
-                                    capturing = false
-                                    Toast.makeText(context, failed, Toast.LENGTH_LONG).show()
-                                }
+                                captureFailed()
                             }
-                        })
+                        }) }.onFailure { captureFailed() }
                     },
                     enabled = !capturing,
                     shape = CircleShape,

@@ -35,6 +35,7 @@ import android.opengl.GLES20.glClearColor
 import android.opengl.GLES20.glCompileShader
 import android.opengl.GLES20.glCreateProgram
 import android.opengl.GLES20.glCreateShader
+import android.opengl.GLES20.glDeleteShader
 import android.opengl.GLES20.glCullFace
 import android.opengl.GLES20.glDepthFunc
 import android.opengl.GLES20.glDrawElements
@@ -85,6 +86,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.runtime.key
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -178,11 +180,12 @@ fun GlassGlobe(
         // The sphere's size follows the view's height (a fixed vertical field of view), so a square
         // of that height holds it at its largest; the sides stay free for the icons beside it.
         val side = min(maxHeight.value, maxWidth.value).dp
-        if (!LocalCoverShowing.current) {
+        if (!LocalCoverShowing.current) key(renderer) {
             var view by remember { mutableStateOf<GlassGlobeView?>(null) }
             AndroidView(
                 factory = { GlassGlobeView(it, renderer, animate).also { created -> view = created } },
                 modifier = Modifier.size(side),
+                onRelease = { it.onPause() },
             )
             val lifecycle = LocalLifecycleOwner.current.lifecycle
             DisposableEffect(lifecycle, view) {
@@ -318,6 +321,7 @@ private class GlassGlobeRenderer(private val animate: Boolean) : GLSurfaceView.R
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
+        if (width <= 0 || height <= 0) return
         glViewport(0, 0, width, height)
         Matrix.perspectiveM(projection, 0, FOV_DEGREES, width.toFloat() / height, 0.1f, 100f)
     }
@@ -446,6 +450,8 @@ private class GlassGlobeRenderer(private val animate: Boolean) : GLSurfaceView.R
         glAttachShader(program, vertex)
         glAttachShader(program, fragment)
         glLinkProgram(program)
+        glDeleteShader(vertex)
+        glDeleteShader(fragment)
         val ok = IntArray(1)
         glGetProgramiv(program, GL_LINK_STATUS, ok, 0)
         if (ok[0] == 0) Log.e(TAG, "Program link failed: ${glGetProgramInfoLog(program)}")

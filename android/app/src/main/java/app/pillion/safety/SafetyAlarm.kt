@@ -1,6 +1,8 @@
 package app.pillion.safety
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
@@ -40,6 +42,8 @@ class SafetyAlarm(context: Context) {
     private var tts: TextToSpeech? = null
     private val playback = Mutex()
     private var ttsReady = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var binding = 0
     private var siren: AudioTrack? = null
 
     /** False until the TTS engine is up, or when it has no Hindi voice installed. */
@@ -56,15 +60,19 @@ class SafetyAlarm(context: Context) {
     }
 
     private fun connect(onInit: (Boolean) -> Unit = {}) {
+        val version = ++binding
         tts = TextToSpeech(appContext) { status ->
+          mainHandler.post {
+            if (version != binding) return@post
             ttsReady = status == TextToSpeech.SUCCESS
-            val engine = tts ?: return@TextToSpeech
-            if (ttsReady) {
+            val engine = tts
+            if (ttsReady && engine != null) {
                 engine.setAudioAttributes(speechAttributes)
                 hindiVoice = engine.isLanguageAvailable(HINDI) >= TextToSpeech.LANG_AVAILABLE
             }
             Log.i(TAG, "On-device TTS ready=$ttsReady hindi=$hindiVoice")
             onInit(ttsReady)
+          }
         }
     }
 
@@ -81,6 +89,7 @@ class SafetyAlarm(context: Context) {
     }
 
     fun release() {
+        binding++
         stopAlert()
         tts?.shutdown()
         tts = null
@@ -96,9 +105,10 @@ class SafetyAlarm(context: Context) {
     }
 
     fun stopAlert() {
-        runCatching { siren?.stop() }
-        siren?.release()
+        val track = siren
         siren = null
+        runCatching { track?.stop() }
+        runCatching { track?.release() }
         runCatching { vibrator().cancel() }
     }
 
@@ -112,7 +122,7 @@ class SafetyAlarm(context: Context) {
         try {
             delay(ms)
         } finally {
-            runCatching { track.pause() }
+            if (siren === track) runCatching { track.pause() }
         }
     }
 

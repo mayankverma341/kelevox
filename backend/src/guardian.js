@@ -29,7 +29,7 @@ export const shortId = (token) => String(token).slice(0, 6);
 /** The phone put this link in an SOS SMS. Returns an error code, or null when registered. */
 export function registerLink(ride, { token, name }) {
   sweep();
-  if (!TOKEN_FORMAT.test(String(token ?? ''))) return 'bad_token';
+  if (typeof token !== 'string' || !TOKEN_FORMAT.test(token) || ride.closedGuardianTokens?.has(token)) return 'bad_token';
   if (links.has(token)) return links.get(token).rideToken === ride.token ? null : 'bad_token';
   const count = [...links.values()].filter((link) => link.rideToken === ride.token).length;
   if (count >= MAX_LINKS_PER_RIDE) return 'too_many_links';
@@ -50,10 +50,10 @@ export function registerLink(ride, { token, name }) {
 }
 
 /** A fix from the rider's phone, for every live link of this ride (none after I'M OK NOW). */
-export function updateLocation(ride, { lat, lng, accuracyM, ageMs }) {
+export function updateLocation(ride, { lat, lng, accuracyM, ageMs }, token) {
   if (![lat, lng].every(Number.isFinite) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return;
-  const at = Date.now() - Math.max(0, Number(ageMs) || 0);
-  for (const link of liveLinksOf(ride)) {
+  const at = Date.now() - (Number.isFinite(ageMs) ? Math.max(0, ageMs) : 0);
+  for (const link of liveLinksOf(ride, token)) {
     link.lastPostAt = Date.now();
     if (!link.location || at >= link.location.at) {
       link.location = { lat, lng, accuracyM: Number.isFinite(accuracyM) ? Math.round(accuracyM) : null, at };
@@ -62,19 +62,22 @@ export function updateLocation(ride, { lat, lng, accuracyM, ageMs }) {
 }
 
 /** The phone is still there, even without a new fix. */
-export function touchLinks(ride) {
-  for (const link of liveLinksOf(ride)) link.lastPostAt = Date.now();
+export function touchLinks(ride, token) {
+  for (const link of liveLinksOf(ride, token)) link.lastPostAt = Date.now();
 }
 
 /** I'M OK NOW: the pages say so and keep the last location; no more updates. */
-export function riderIsOk(ride) {
-  for (const link of liveLinksOf(ride)) {
+export function riderIsOk(ride, token) {
+  if (typeof token === 'string' && TOKEN_FORMAT.test(token)) {
+    (ride.closedGuardianTokens ??= new Set()).add(token);
+  }
+  for (const link of liveLinksOf(ride, token)) {
     link.riderOkAt = Date.now();
     console.log(`[guardian] link ${shortId(link.token)}: rider is OK, sharing stopped`);
   }
 }
 
-export const rideHasLinks = (ride) => liveLinksOf(ride).length > 0;
+export const rideHasLinks = (ride, token) => liveLinksOf(ride, token).length > 0;
 
 /** A live link, or undefined when unknown or expired (the page can't tell the two apart). */
 export function linkFor(token) {
@@ -119,8 +122,9 @@ export function joinCredentials(link) {
   return { appId: config.agora.appId, channel: link.channel, uid, token, riderUid: link.riderUid };
 }
 
-function liveLinksOf(ride) {
-  return [...links.values()].filter((link) => link.rideToken === ride.token && Date.now() < link.expiresAt && !link.riderOkAt);
+function liveLinksOf(ride, token) {
+  return [...links.values()].filter((link) => (token === undefined || link.token === token) &&
+    link.rideToken === ride.token && Date.now() < link.expiresAt && !link.riderOkAt);
 }
 
 function sweep() {

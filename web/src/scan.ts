@@ -53,7 +53,19 @@ export function parseOrderText(text: string): OrderFields {
     .filter(line => addressPart.test(line) && (!name || customerName(line) !== name))
     .map(line => line.replace(/^[A-Z]\s+(?=[A-Z]{1,3}-\d|\d)/u, '').replace(/,\s*$/u, '')).join(', ');
   const payout = valueOf(lines, /^(?:payout|earnings|delivery fee)\s*[:\-]?\s*(.*)$/iu).match(/\d+/u)?.[0] ?? '';
-  const address = valueOf(lines, addressLabel) || valueOf(detailLines, genericAddress) || detailAddress;
+  function readAddress(rows: string[], pattern: RegExp) {
+    const index = rows.findIndex(line => pattern.test(line));
+    if (index < 0) return '';
+    const inline = rows[index].match(pattern)?.[1]?.trim();
+    const parts = inline ? [inline] : [];
+    for (const line of rows.slice(index + 1, index + 5)) {
+      if (customerHeading.test(line) || otherHeading.test(line) ||
+          !(addressPart.test(line) || /^[\p{L}\p{M} .'-]+,\s*[\p{L}\p{M}]/u.test(line))) break;
+      parts.push(line);
+    }
+    return parts.map(line => line.replace(/,\s*$/u, '')).join(', ');
+  }
+  const address = readAddress(lines, addressLabel) || readAddress(detailLines, genericAddress) || detailAddress;
   return { name: name.slice(0, 65), phone, address: address.slice(0, 220), area: '', payout };
 }
 
