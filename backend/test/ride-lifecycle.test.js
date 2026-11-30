@@ -102,7 +102,7 @@ test('Google mode supplies web instructions, reverse geocoding and human-readabl
   assert.deepEqual(await placesNear(from, { category: 'bike_repair' }), []);
 });
 
-test('SQLite state store persists active Guardian links and daily usage counters across restarts', () => {
+test('File-backed state store persists active Guardian links and daily usage counters across restarts', () => {
   const dir = mkdtempSync(join(tmpdir(), 'kelevox-state-'));
   const dbPath = join(dir, 'state.db');
   try {
