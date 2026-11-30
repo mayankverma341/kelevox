@@ -6,10 +6,11 @@ import {
   Send, Settings, ShieldCheck, Siren, Sun, Trash2, Wallet, X,
 } from 'lucide-react';
 import {
-  demoOrders, earningSummary, jsonApi, languages, locate, metresBetween, money, prompts, whatsappLink,
-  readStorage, writeStorage, type Capabilities, type Language, type Order, type Point,
-  type Route, type Trip,
+  demoOrders, earningSummary, jsonApi, languages, locate, metresBetween, money, parsePayout, prompts, whatsappLink,
+  readDeliveryLog, readStorage, writeStorage, type Capabilities, type DeliveryLog, type Language, type Order, type Point,
+  type Route,
 } from './data';
+import { Earnings } from './earnings';
 import { listenOnce, speakPreview, startLiveVoice, type Caption, type VoiceSession } from './voice';
 import { scanOrder, type OrderFields } from './scan';
 import './styles.css';
@@ -41,9 +42,12 @@ function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>(() => readStorage('theme', 'dark'));
   const [language, setLanguage] = useState<Language>(() => readStorage('language', 'en-IN'));
   const [captions, setCaptions] = useState(() => readStorage('captions', true));
-  const [orders, setOrders] = useState<Order[]>(() => readStorage('orders', []));
+  const [deliveryLog, setDeliveryLog] = useState(() => readDeliveryLog());
+  const log = useRef(deliveryLog);
+  const [storageProblem, setStorageProblem] = useState(false);
+  const canPersistLog = useRef(true);
+  const { orders, trips } = deliveryLog;
   const [selected, setSelected] = useState(() => readStorage('selected', ''));
-  const [trips, setTrips] = useState<Trip[]>(() => readStorage('trips', []));
   const [capabilities, setCapabilities] = useState<Capabilities>(defaultCapabilities);
   const [sessionMode, setSessionMode] = useState<'idle' | 'preview' | 'live' | 'connecting'>('idle');
   const [status, setStatus] = useState('Ready');
@@ -51,12 +55,16 @@ function App() {
   const [lines, setLines] = useState<Line[]>([]);
   const [typed, setTyped] = useState('');
   const [showForm, setShowForm] = useState(false);
+  const [savingOrder, setSavingOrder] = useState(false);
+  const orderSave = useRef(false);
   const [scanBusy, setScanBusy] = useState(false);
   const [scanned, setScanned] = useState<OrderFields>();
+  const [orderError, setOrderError] = useState<{ field: string; message: string }>();
   const [draft, setDraft] = useState<Draft>();
   const [activeRoute, setActiveRoute] = useState<ActiveRoute>();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  const [voiceIssue, setVoiceIssue] = useState('');
   const [elapsed, setElapsed] = useState(0);
   const launchStarted = useRef(0);
   const rideOrderId = useRef<string>(undefined);
@@ -69,10 +77,8 @@ function App() {
   const currentOrder = orders.find(order => order.id === selected) ?? orders[0];
   const draftLink = draft?.kind === 'whatsapp' && draft.orderRef === currentOrder?.id && !currentOrder?.sample
     ? whatsappLink(currentOrder?.customerPhone, draft.text) : undefined;
-  const rideSummary = earningSummary(trips);
-  const summary = sessionMode === 'preview' ? earningSummary(trips, new Date(), true) : rideSummary;
-  const context = useRef({ currentOrder, orders, summary: rideSummary, captions, activeRoute });
-  context.current = { currentOrder, orders, summary: rideSummary, captions, activeRoute };
+  const context = useRef({ currentOrder, orders, captions, activeRoute });
+  context.current = { currentOrder, orders, captions, activeRoute };
   const pendingReroute = useRef(0);
   const active = sessionMode === 'preview' || sessionMode === 'live';
 
@@ -87,8 +93,16 @@ function App() {
   useEffect(() => { document.documentElement.dataset.theme = theme; writeStorage('theme', theme); }, [theme]);
   useEffect(() => { writeStorage('language', language); }, [language]);
   useEffect(() => { writeStorage('captions', captions); }, [captions]);
-  useEffect(() => { writeStorage('orders', orders); writeStorage('selected', selected); }, [orders, selected]);
-  useEffect(() => { writeStorage('trips', trips); }, [trips]);
+  useEffect(() => { writeStorage('selected', selected); }, [selected]);
+  useEffect(() => {
+    function syncDeliveries(event: StorageEvent) {
+      if (event.key !== 'kelevox.deliveryLog' || !canPersistLog.current) return;
+      log.current = readDeliveryLog(log.current);
+      setDeliveryLog(log.current);
+    }
+    window.addEventListener('storage', syncDeliveries);
+    return () => window.removeEventListener('storage', syncDeliveries);
+  }, []);
   useEffect(() => {
     if (!active) return;
     const timer = setInterval(() => setElapsed(Math.floor((Date.now() - launchStarted.current) / 1000)), 1000);
@@ -116,6 +130,7 @@ function App() {
       if (!event.persisted) return;
       setSessionMode('idle');
       setStatus('Ready');
+      setVoiceIssue('');
       setMuted(false);
       setActiveRoute(undefined);
       setDraft(undefined);
@@ -128,6 +143,24 @@ function App() {
       stopOnPageExit();
     };
   }, []);
+
+  function changeDeliveryLog(update: (current: DeliveryLog) => DeliveryLog) {
+    function commit() {
+      const current = canPersistLog.current ? readDeliveryLog(log.current) : log.current;
+      const next = update(current);
+      if (next === current) return false;
+      log.current = next;
+      canPersistLog.current = writeStorage('deliveryLog', next);
+      setStorageProblem(!canPersistLog.current);
+      setDeliveryLog(next);
+      return true;
+    }
+    return navigator.locks?.request('kelevox-delivery-log', commit).catch(commit) ?? Promise.resolve(commit());
+  }
+
+  function updateOrders(update: (current: Order[]) => Order[]) {
+    return changeDeliveryLog(current => ({ ...current, orders: update(current.orders) }));
+  }
 
   const addLine = (speaker: Line['speaker'], text: string) => {
     setLines(current => [...current.slice(-24), { speaker, text }]);
@@ -229,6 +262,7 @@ function App() {
         respond((local[language] ?? remaining + (remaining === 1 ? ' delivery' : ' deliveries') + ' pending.') + (brief ? ' ' + brief + '.' : ''));
       } else if (/earn|how much did i (?:make|made)|completed (?:rides|deliveries)|how many rides|kamay|kama[iy]|कमाई|कमाया|कमाव|ಗಳಿಸಿ|ಗಳಿಕೆ/i.test(words)) {
         const yesterday = /yesterday|कल|काल/i.test(words);
+        const summary = earningSummary(log.current.trips, new Date(), true);
         const totals = yesterday ? summary.yesterday_full_day : summary.today;
         const amount = totals.earned_rupees;
         const local: Partial<Record<Language, string>> = {
@@ -302,7 +336,7 @@ function App() {
     if (action === 'location') {
       try { return await locate(); } catch { throw new Error('location_unavailable'); }
     }
-    if (action === 'earnings') return data.summary;
+    if (action === 'earnings') return earningSummary(log.current.trips);
     if (action === 'deliveries') return {
       count: data.orders.length,
       stops: (data.currentOrder
@@ -321,7 +355,7 @@ function App() {
       const lat = Number(args.lat);
       const lng = Number(args.lng);
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) throw new Error('invalid_drop_point');
-      saveDrop(args.order_ref, { lat, lng, approximate: String(args.approximate) === 'true', label: args.label });
+      await saveDrop(args.order_ref, { lat, lng, approximate: String(args.approximate) === 'true', label: args.label });
       return { status: 'saved' };
     }
     if (action === 'navigation') {
@@ -365,6 +399,7 @@ function App() {
     setTab('Ride');
     setLines([]);
     setNotice('');
+    setVoiceIssue('');
     launchStarted.current = Date.now();
     rideOrderId.current = currentOrder?.id;
     breakReminder.current = false;
@@ -385,7 +420,7 @@ function App() {
           setStatus('Voice offline');
           setMuted(false);
           setDraft(undefined);
-          setNotice('The voice session ended. Tap Start ride to reconnect.');
+          setVoiceIssue('The live voice session ended. Reconnect when you’re ready.');
         },
       }, language, controller.signal);
       if (controller.signal.aborted) {
@@ -393,13 +428,16 @@ function App() {
         return;
       }
       session.current = opened;
+      launchStarted.current = Date.now();
       setSessionMode('live');
     } catch (error) {
       if (controller.signal.aborted) return;
       setSessionMode('idle');
       setStatus('Voice offline');
       const detail = error instanceof Error ? error.message : 'Connection failed.';
-      setNotice('Live voice could not connect. ' + detail + ' Tap Start ride to retry.');
+      setVoiceIssue(/permission|denied|notallowed/i.test(detail)
+        ? 'Microphone access is off. Allow it in your browser, then retry.'
+        : 'Live voice could not connect. ' + detail);
     } finally {
       if (voiceStart.current === controller) voiceStart.current = undefined;
     }
@@ -409,8 +447,8 @@ function App() {
     stopRecognition.current?.();
     stopRecognition.current = undefined;
     const completed = orders.find(order => order.id === rideOrderId.current);
-    if (completed && (sessionMode === 'live' || completed.sample)) completeOrder(completed);
-    else setNotice(sessionMode === 'live' ? 'Ride ended.' : 'Preview ended.');
+    setNotice(sessionMode === 'live' ? 'Ride ended.' : 'Preview ended.');
+    if (completed && sessionMode === 'live') void completeOrder(completed);
     rideOrderId.current = undefined;
     void session.current?.stop();
     session.current = undefined;
@@ -426,14 +464,15 @@ function App() {
     setLines([]);
     setSessionMode('preview');
     setStatus('Preview');
-    setNotice('Browser preview uses your browser’s speech recognition and voice.');
+    setNotice('');
     launchStarted.current = Date.now();
     rideOrderId.current = currentOrder?.id;
+    breakReminder.current = false;
     setElapsed(0);
   }
 
   function saveDrop(id: string, drop: Point & { approximate?: boolean; label?: string }) {
-    setOrders(current => current.map(order => order.id === id
+    return updateOrders(current => current.map(order => order.id === id
       ? { ...order, point: { lat: drop.lat, lng: drop.lng }, approximate: !!drop.approximate, dropLabel: drop.label } : order));
   }
 
@@ -442,47 +481,87 @@ function App() {
       { address: order.address, area: order.area, near });
     if (typeof result.lat !== 'number' || typeof result.lng !== 'number') return undefined;
     const drop = { lat: result.lat, lng: result.lng, label: result.label, approximate: result.status === 'approximate' };
-    saveDrop(order.id, drop);
+    await saveDrop(order.id, drop);
     return drop;
   }
 
-  function submitOrder(event: FormEvent<HTMLFormElement>) {
+  async function submitOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (orderSave.current) return;
     const data = new FormData(event.currentTarget);
     const name = String(data.get('name') ?? '').trim();
     const address = String(data.get('address') ?? '').trim();
     const area = String(data.get('area') ?? '').trim();
-    const payout = Number(data.get('payout') ?? 0);
-    if (!name || !address || !Number.isFinite(payout) || payout < 0) return;
+    const payoutInput = event.currentTarget.elements.namedItem('payout') as HTMLInputElement;
+    const payout = payoutInput.validity.badInput ? undefined : parsePayout(data.get('payout'));
+    if (!name || !address || payout === undefined) {
+      const field = !name ? 'name' : !address ? 'address' : 'payout';
+      const message = { name: 'Enter the customer name.', address: 'Enter the delivery address.', payout: 'Enter a whole-rupee payout from 0 to 999999.' }[field];
+      setOrderError({ field, message });
+      (event.currentTarget.elements.namedItem(field) as HTMLInputElement).focus();
+      return;
+    }
     const customerPhone = String(data.get('phone') ?? '').trim();
     const order = { id: globalThis.crypto?.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'), name, address, area, payout, customerPhone };
-    setOrders(current => [...current, order]);
+    orderSave.current = true;
+    setSavingOrder(true);
+    try {
+      await updateOrders(current => [...current, order]);
+    } finally {
+      orderSave.current = false;
+      setSavingOrder(false);
+    }
     setSelected(order.id);
     if (active) rideOrderId.current = order.id;
     setShowForm(false);
     setScanned(undefined);
+    setOrderError(undefined);
     setNotice('Delivery added.');
     if (capabilities.maps) void lookupDrop(order).catch(() => {});
   }
 
-  function removeOrder(order: Order) {
+  function clearOrderControls(order: Order) {
     if (rideOrderId.current === order.id) rideOrderId.current = undefined;
-    setOrders(current => current.filter(item => item.id !== order.id));
     if (activeRoute?.order.id === order.id) setActiveRoute(undefined);
     if (draft?.orderRef === order.id) setDraft(undefined);
+  }
+
+  async function removeOrder(order: Order) {
+    await updateOrders(current => current.filter(item => item.id !== order.id));
+    clearOrderControls(order);
     setNotice('Delivery removed.');
   }
 
-  function completeOrder(order: Order) {
-    setTrips(existing => [...existing, { endedAt: Date.now(), payout: order.payout, sample: order.sample }]);
-    removeOrder(order);
-    setNotice(order.sample ? 'Sample delivery completed.' : 'Delivery completed and saved to earnings.');
+  async function completeOrder(order: Order) {
+    const startedAt = sessionMode === 'live' && rideOrderId.current === order.id ? launchStarted.current : undefined;
+    const endedAt = Date.now();
+    const completed = await changeDeliveryLog(current => {
+      const item = current.orders.find(candidate => candidate.id === order.id);
+      if (!item) return current;
+      return {
+        orders: current.orders.filter(candidate => candidate.id !== item.id),
+        trips: [...current.trips, { startedAt, endedAt, drop: item.area || item.address, payout: item.payout, sample: item.sample }],
+      };
+    });
+    clearOrderControls(order);
+    if (completed) setNotice(order.sample ? 'Sample delivery added to Earnings.' : 'Delivery added to Earnings.');
+  }
+
+  function updatePayout(index: number, payout: number) {
+    return changeDeliveryLog(current => {
+      if (!current.trips[index]) return current;
+      return { ...current, trips: current.trips.map((trip, row) => row === index ? { ...trip, payout } : trip) };
+    });
   }
 
   function moveOrder(index: number, delta: number) {
-    setOrders(existing => {
+    const id = orders[index]?.id;
+    void updateOrders(existing => {
+      const from = existing.findIndex(order => order.id === id);
+      const to = from + delta;
+      if (from < 0 || !existing[to]) return existing;
       const updated = [...existing];
-      [updated[index], updated[index + delta]] = [updated[index + delta], updated[index]];
+      [updated[from], updated[to]] = [updated[to], updated[from]];
       return updated;
     });
   }
@@ -508,17 +587,50 @@ function App() {
       <main className="main">
         <div className="page-title">
           <div>
-            <h1>{tab === 'Ride' ? active ? 'Ride in progress' : 'Ready to ride?' : tab === 'Earnings' ? 'Your earnings' : 'Ride safety'}</h1>
-            <p>{tab === 'Ride' ? 'Check your next drop, or start a ride to talk to Kelevox.' : tab === 'Earnings' ? 'Review what you’ve earned on your rides.' : 'See which safety features are available on your phone.'}</p>
+            <h1>{tab === 'Ride' ? sessionMode === 'preview' ? 'Browser preview' : active ? 'Ride in progress' : 'Ready to ride?' : tab === 'Earnings' ? 'Your earnings' : 'Ride safety'}</h1>
+            <p>{tab === 'Ride' ? 'Talk to Kelevox about your deliveries, directions, and weather.' : tab === 'Earnings' ? 'Review your recorded payouts and completed deliveries.' : 'See which safety features are available on your phone.'}</p>
           </div>
           {tab === 'Ride' && <span className="mode-tag"><span className={sessionMode === 'live' ? 'live-dot' : 'sample-dot'} />{sessionMode === 'live' ? 'Voice connected' : sessionMode === 'preview' ? 'Browser preview' : status === 'Voice offline' ? status : capabilities.voice ? 'Voice available' : 'Voice status unknown'}</span>}
         </div>
         {tab === 'Ride' && <div className="ride-layout">
+          <section className="panel voice-panel" aria-labelledby="voice-title">
+            <div className="voice-heading"><div className="section-icon"><Headphones size={21} /></div><div><h2 id="voice-title">Voice copilot</h2><p>{languages[language]} · {active ? [Math.floor(elapsed / 60), elapsed % 60].map(part => String(part).padStart(2, '0')).join(':') : 'Ready when you are'}</p></div><span className="inline-voice-mode">{sessionMode === 'live' ? 'Live' : sessionMode === 'preview' ? 'Preview' : status}</span></div>
+            <div className="orb-stage">
+              <div className="orb-orbit first" /><div className="orb-orbit second" />
+              <div className={'orb ' + (status.toLowerCase() === 'listening' ? 'listening' : '')}><AudioLines size={64} strokeWidth={1.25} aria-hidden="true" /></div>
+              <span className="orb-status"><span className={active ? 'live-dot' : 'sample-dot'} />{status}</span>
+            </div>
+            {active ? <div className="ride-actions">
+              <button className="button primary" disabled={busy} onClick={() => {
+                if (sessionMode === 'live') {
+                  const next = !muted;
+                  void session.current?.mute(next).then(() => {
+                    setMuted(next); setStatus(next ? 'Muted' : 'Listening');
+                  }).catch(() => setStatus('Microphone unavailable'));
+                } else {
+                  stopRecognition.current?.();
+                  stopRecognition.current = listenOnce(language, text => void runCommand(text), setStatus);
+                }
+              }}>{muted ? <MicOff size={21} /> : <Mic size={21} />}{talkLabel}</button>
+              <button className="button secondary end" onClick={endRide}>{sessionMode === 'preview' ? 'End preview' : 'End ride'}</button>
+            </div> : <div className="voice-launch">
+              {voiceIssue && <p className="voice-issue" role="status">{voiceIssue}</p>}
+              <button className="button primary launch" onClick={() => void startRide()} disabled={sessionMode === 'connecting'}><Mic size={21} />{sessionMode === 'connecting' ? 'Connecting…' : voiceIssue ? 'Retry live voice' : 'Start ride'}</button>
+              {sessionMode === 'idle' && <button className="button quiet preview-entry" onClick={startPreview}>Browser preview <small>· Test mode</small></button>}
+            </div>}
+            {sessionMode === 'preview' && <p className="preview-note">Test mode uses your browser’s voice. Ending the preview leaves your deliveries in the queue.</p>}
+            {(active || lines.length > 0) && <div className="voice-divider" />}
+            {lines.length ? <div className="transcript" role="log" aria-label="Ride transcript">{lines.slice(-10).map((line, index) => <div className={'line ' + line.speaker} key={lines.length + '-' + index}><span>{line.speaker === 'rider' ? 'You' : line.speaker === 'activity' ? 'Ride activity' : 'Kelevox'}</span><p>{line.roman ?? line.text}</p>{captions && line.english && <small>{line.english}</small>}</div>)}</div> : active && <div className="suggestions"><h3>Try asking</h3>{prompts[language].map(prompt => sessionMode === 'preview' ? <button className="suggestion" key={prompt} onClick={() => void runCommand(prompt)} disabled={busy}><AudioLines size={18} />{prompt}<ChevronRight size={17} /></button> : <p className="spoken-example" key={prompt}>{prompt}</p>)}</div>}
+            {sessionMode === 'preview' && <form className="command" noValidate onSubmit={event => { event.preventDefault(); void runCommand(typed); }}>
+              <input value={typed} onChange={event => setTyped(event.target.value)} placeholder="Try a preview command" aria-label="Preview command" maxLength={300} />
+              <button className="icon-button" type="submit" disabled={!typed.trim() || busy} aria-label="Run command"><Send size={18} /></button>
+            </form>}
+          </section>
           <div className="order-column">
             <section className="panel order-panel" aria-labelledby="active-order">
               <div className="panel-title"><div className="section-icon"><Package size={21} /></div><h2 id="active-order">Current order</h2>{currentOrder?.sample && <span className="label">Sample</span>}</div>
               {currentOrder ? <>
-                <div className="order-main"><div className="avatar">{currentOrder.name.split(/\s+/).slice(0, 2).map(word => word[0]).join('')}</div><div><h3>{currentOrder.name}</h3><p>{currentOrder.area || 'Delivery address'}</p></div><strong className="payout">{money(currentOrder.payout)}</strong></div>
+                <div className="order-main"><div className="avatar">{currentOrder.name.split(/\s+/).slice(0, 2).map(word => word[0]).join('')}</div><div><h3>{currentOrder.name}</h3><p>{currentOrder.area || 'Delivery address'}</p></div>{currentOrder.payout == null ? <span className="payout-unknown">Payout not set</span> : <strong className="payout">{money(currentOrder.payout)}</strong>}</div>
                 <div className="address"><MapPin size={19} /><span>{currentOrder.address}</span></div>
                 {currentOrder.approximate && <p className="muted">Approximate drop{currentOrder.dropLabel ? ' · ' + currentOrder.dropLabel : ''}</p>}
                 <div className="order-actions">
@@ -560,17 +672,18 @@ function App() {
                   </div>
                 </li>)}
               </ul>
-              {showForm ? <form className="order-form" onSubmit={submitOrder}>
+              {showForm ? <form className="order-form" noValidate onSubmit={event => void submitOrder(event)}>
                 {scanned && <p className="muted">Check the extracted details before saving.</p>}
-                <label>Customer name<input name="name" defaultValue={scanned?.name} maxLength={65} required /></label>
+                <label>Customer name<input name="name" defaultValue={scanned?.name} maxLength={65} required aria-invalid={orderError?.field === 'name'} aria-describedby={orderError?.field === 'name' ? 'order-form-error' : undefined} /></label>
                 <label>Customer number<input name="phone" type="tel" autoComplete="off" defaultValue={scanned?.phone} maxLength={25} /></label>
-                <label>Drop address<input name="address" defaultValue={scanned?.address} maxLength={220} required /></label>
-                <div className="form-row"><label>Area<input name="area" defaultValue={scanned?.area} maxLength={70} /></label><label>Payout in rupees<input name="payout" defaultValue={scanned?.payout} type="number" min="0" max="999999" step="1" /></label></div>
-                <div className="order-actions"><button className="button secondary" type="submit">Save delivery</button><button className="button quiet" type="button" onClick={() => { setShowForm(false); setScanned(undefined); }}>Cancel</button></div>
+                <label>Drop address<input name="address" defaultValue={scanned?.address} maxLength={220} required aria-invalid={orderError?.field === 'address'} aria-describedby={orderError?.field === 'address' ? 'order-form-error' : undefined} /></label>
+                <div className="form-row"><label>Area<input name="area" defaultValue={scanned?.area} maxLength={70} /></label><label><span>Payout in rupees <small>(optional)</small></span><input name="payout" defaultValue={scanned?.payout} type="number" min="0" max="999999" step="1" aria-invalid={orderError?.field === 'payout'} aria-describedby={orderError?.field === 'payout' ? 'order-form-error' : undefined} /></label></div>
+                {orderError && <p className="form-error" id="order-form-error" role="alert">{orderError.message}</p>}
+                <div className="order-actions"><button className="button secondary" type="submit" disabled={savingOrder}>{savingOrder ? 'Saving…' : 'Save delivery'}</button><button className="button quiet" type="button" disabled={savingOrder} onClick={() => { setShowForm(false); setScanned(undefined); setOrderError(undefined); }}>Cancel</button></div>
               </form> : <div className="order-actions queue-actions">
                 <button className="button secondary" onClick={() => setShowForm(true)}><Plus size={17} />Add delivery</button>
                 <button className="button secondary" disabled={scanBusy} onClick={() => imagePicker.current?.click()}><ScanLine size={17} />{scanBusy ? 'Reading screenshot…' : 'Scan order'}</button>
-                {orders.length === 0 && <button className="button quiet" onClick={() => setOrders(demoOrders)}>Load sample deliveries</button>}
+                {orders.length === 0 && <button className="button quiet" onClick={() => void updateOrders(current => current.length ? current : demoOrders)}>Load sample deliveries</button>}
                 <input type="file" ref={imagePicker} hidden accept="image/png,image/jpeg,image/webp" onChange={event => {
                   const file = event.currentTarget.files?.[0];
                   event.currentTarget.value = '';
@@ -586,51 +699,8 @@ function App() {
               </div>}
             </section>
           </div>
-          <section className="panel voice-panel" aria-labelledby="voice-title">
-            <div className="voice-heading"><div className="section-icon"><Headphones size={21} /></div><div><h2 id="voice-title">Voice copilot</h2><p>{languages[language]} · {active ? [Math.floor(elapsed / 60), elapsed % 60].map(part => String(part).padStart(2, '0')).join(':') : 'Ready when you are'}</p></div><span className="inline-voice-mode">{sessionMode === 'live' ? 'Live' : sessionMode === 'preview' ? 'Preview' : status}</span></div>
-            <div className="orb-stage">
-              <div className="orb-orbit first" /><div className="orb-orbit second" />
-              <div className={'orb ' + (status.toLowerCase() === 'listening' ? 'listening' : '')}><AudioLines size={64} strokeWidth={1.25} aria-hidden="true" /></div>
-              <span className="orb-status"><span className={active ? 'live-dot' : 'sample-dot'} />{status}</span>
-            </div>
-            {active ? <div className="ride-actions">
-              <button className="button primary" disabled={busy} onClick={() => {
-                if (sessionMode === 'live') {
-                  const next = !muted;
-                  void session.current?.mute(next).then(() => {
-                    setMuted(next); setStatus(next ? 'Muted' : 'Listening');
-                  }).catch(() => setStatus('Microphone unavailable'));
-                } else {
-                  stopRecognition.current?.();
-                  stopRecognition.current = listenOnce(language, text => void runCommand(text), setStatus);
-                }
-              }}>{muted ? <MicOff size={21} /> : <Mic size={21} />}{talkLabel}</button>
-              <button className="button secondary end" onClick={endRide}>End ride</button>
-            </div> : <div className="ride-actions">
-              <button className="button primary launch" onClick={() => void startRide()} disabled={sessionMode === 'connecting'}><Mic size={21} />{sessionMode === 'connecting' ? 'Connecting…' : 'Start ride'}</button>
-              {sessionMode === 'idle' && <button className="button secondary" onClick={startPreview}>Browser preview</button>}
-            </div>}
-            <div className="voice-divider" />
-            {lines.length ? <div className="transcript" role="log" aria-label="Ride transcript">{lines.slice(-10).map((line, index) => <div className={'line ' + line.speaker} key={lines.length + '-' + index}><span>{line.speaker === 'rider' ? 'You' : line.speaker === 'activity' ? 'Ride activity' : 'Kelevox'}</span><p>{line.roman ?? line.text}</p>{captions && line.english && <small>{line.english}</small>}</div>)}</div> : <div className="suggestions"><h3>Try asking</h3>{prompts[language].map(prompt => <button className="suggestion" key={prompt} onClick={() => void runCommand(prompt)} disabled={busy}><AudioLines size={18} />{prompt}<ChevronRight size={17} /></button>)}</div>}
-            {sessionMode === 'preview' && <form className="command" onSubmit={event => { event.preventDefault(); void runCommand(typed); }}>
-              <input value={typed} onChange={event => setTyped(event.target.value)} placeholder="Try a preview command" aria-label="Preview command" maxLength={300} />
-              <button className="icon-button" type="submit" disabled={!typed.trim() || busy} aria-label="Run command"><Send size={18} /></button>
-            </form>}
-          </section>
         </div>}
-        {tab === 'Earnings' && <div className="secondary-layout">
-          <section className="panel stats">
-            <div className="panel-title"><div className="section-icon"><Wallet size={21} /></div><h2>Today</h2>{summary.today.sample && <span className="label">Includes samples</span>}</div>
-            <strong className="big-number">{money(summary.today.earned_rupees)}</strong>
-            <p>{summary.today.trips} {summary.today.trips === 1 ? 'ride' : 'rides'}</p>
-            <div className="metrics"><div><span>Yesterday</span><strong>{money(summary.yesterday_full_day.earned_rupees)}</strong></div><div><span>Change at this time</span><strong>{money(summary.today_minus_yesterday_until_this_time_rupees)}</strong></div></div>
-          </section>
-          <section className="panel stats">
-            <div className="panel-title"><div className="section-icon"><Clock3 size={21} /></div><h2>Last 7 days</h2></div>
-            <strong className="big-number">{money(summary.last_7_days.earned_rupees)}</strong>
-            <div className="chart" aria-label="Seven-day earnings bar chart">{summary.week.map((day, index, week) => <div key={index} title={day.day + ' ' + money(day.earned_rupees)}><span style={{ height: Math.max(3, day.earned_rupees / Math.max(1, ...week.map(item => item.earned_rupees)) * 100) + '%' }} /><small>{day.day}</small></div>)}</div>
-          </section>
-        </div>}
+        {tab === 'Earnings' && <Earnings trips={trips} updatePayout={updatePayout} />}
         {tab === 'Safety' && <div className="secondary-layout">
           <section className="panel safety-panel">
             <div className="panel-title"><div className="section-icon"><ShieldCheck size={21} /></div><h2>On-road safety</h2></div>
@@ -642,13 +712,13 @@ function App() {
             <div className="helper"><ShieldCheck size={20} /><span>Open the Kelevox Android app to manage your safety settings.</span></div>
           </section>
         </div>}
-        <div className="notice" role="status">{notice}</div>
+        <div className="notice" role="status">{notice}{storageProblem && <p>Browser storage is unavailable. Delivery changes are kept until you reload this tab.</p>}</div>
       </main>
       <nav className="mobile-tabs" aria-label="Main sections">
         {tabs.map(({ title, Icon }) => <button key={title} onClick={() => setTab(title)} aria-current={tab === title ? 'page' : undefined}><Icon size={19} />{title}</button>)}
       </nav>
       <dialog ref={voiceHost} className="settings" onClick={event => { if (event.target === event.currentTarget) voiceHost.current?.close(); }}>
-        <form method="dialog">
+        <form method="dialog" noValidate>
           <div className="panel-title"><div className="section-icon"><Settings size={21} /></div><h2>Settings</h2><button className="icon-button quiet" aria-label="Close settings"><X size={20} /></button></div>
           <label>Voice language<select value={language} disabled={active} onChange={event => setLanguage(event.target.value as Language)}>{Object.entries(languages).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
           <label>Appearance<select value={theme} onChange={event => setTheme(event.target.value as typeof theme)}><option value="dark">Dark</option><option value="light">Light</option></select></label>

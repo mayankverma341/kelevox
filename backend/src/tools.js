@@ -227,7 +227,7 @@ const handlers = {
   },
 
   async getEarnings(ctx) {
-    const earnings = await prefetchedOr(ctx, 'earnings', () => askPhone(ctx.ride, 'earnings'));
+    const earnings = await askPhone(ctx.ride, 'earnings');
     const today = earnings.today ?? {};
     return { body: earnings, line: `Today ₹${today.earned_rupees ?? '?'} · ${today.trips ?? '?'} trips` };
   },
@@ -652,7 +652,6 @@ function toolFailure(error) {
 
 const PREFETCH = {
   nearby: ['location', (ride) => askPhone(ride, 'location')],
-  earnings: ['earnings', (ride) => askPhone(ride, 'earnings')],
   sms_customer: ['order', (ride) => askPhone(ride, 'order')],
   call_customer: ['order', (ride) => askPhone(ride, 'order')],
 };

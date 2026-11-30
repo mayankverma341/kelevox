@@ -24,7 +24,7 @@ spacing:
 
 ## Overview
 
-Kelevox is a rider tool. The Android Compose screens inherit the owner's Pillion design. The browser adapts the same Ride, Earnings, and Safety surfaces. On narrow screens, keep the header, order card, main action, and bottom navigation in that order. Wider screens put voice status beside the active order.
+Kelevox is a rider tool. The Android Compose screens inherit the owner's Pillion design. The browser adapts the same Ride, Earnings, and Safety surfaces. On narrow screens, put the live voice action above the order card. Wider screens show voice and the active order side by side.
 
 ## Colors
 
@@ -36,8 +36,8 @@ Use Instrument Sans for short, readable controls and tabular values for prices, 
 
 ## Layout
 
-Place the ride controls next to the selected order and keep the delivery queue one action away. Keep simulated information labelled anywhere it influences a decision. Native safety actions remain discoverable on both surfaces.
+Keep Start ride or Retry live voice as the primary web action. Browser preview is a secondary test control. On Earnings, selecting one of the seven day bars updates the delivery history, with the selected day indicated by its outline and pressed state. Keep sample payouts visibly labelled in history and totals. Native safety actions remain discoverable on both surfaces.
 
 ## Components
 
-The voice orb represents the rider session. The primary button starts or ends that session. Android-specific actions have an explicit availability label on the web. Controls support reduced motion and visible keyboard focus on the web.
+The voice orb represents the rider session. The primary button starts or ends that session. Android-specific actions have an explicit availability label on the web. Controls support reduced motion and visible keyboard focus on the web. Settings uses native selects for language and appearance so the OS can provide the picker.

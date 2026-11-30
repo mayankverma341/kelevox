@@ -3,7 +3,7 @@ export type Order = {
   name: string;
   address: string;
   area: string;
-  payout: number;
+  payout: number | null;
   sample?: boolean;
   point?: Point;
   approximate?: boolean;
@@ -14,7 +14,8 @@ export type Order = {
 export type Point = { lat: number; lng: number };
 export type Maneuver = { text: string; point: Point; meters: number };
 export type Route = { distanceMeters: number; durationSeconds: number; steps: Maneuver[]; destination?: Point; approximate?: boolean };
-export type Trip = { endedAt: number; payout: number; sample?: boolean };
+export type Trip = { startedAt?: number; endedAt: number; drop?: string; payout: number | null; sample?: boolean };
+export type DeliveryLog = { orders: Order[]; trips: Trip[] };
 export type Language = 'en-IN' | 'hi-IN' | 'hinglish' | 'kn-IN' | 'mr-IN';
 
 export const languages: Record<Language, string> = {
@@ -49,30 +50,42 @@ export function readStorage<T>(key: string, fallback: T): T {
 }
 
 export function writeStorage(key: string, value: unknown) {
-  try { localStorage.setItem('kelevox.' + key, JSON.stringify(value)); } catch { /* Storage is optional. */ }
+  try {
+    localStorage.setItem('kelevox.' + key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-export function initialTrips(): Trip[] {
-  const now = new Date();
-  return Array.from({ length: 14 }, (_, day) =>
-    Array.from({ length: 12 + day % 4 }, (_, index) => {
-      const date = new Date(now);
-      date.setDate(date.getDate() - day);
-      date.setHours(7 + index, 0, 0, 0);
-      return { endedAt: date.getTime(), payout: 35 + (day * 13 + index * 7) % 45, sample: true };
-    }),
-  ).flat().filter(trip => trip.endedAt <= now.getTime());
+export function readDeliveryLog(fallback?: DeliveryLog) {
+  const saved = readStorage<DeliveryLog | null>('deliveryLog', null);
+  if (Array.isArray(saved?.orders) && Array.isArray(saved?.trips)) return saved;
+  if (fallback) return fallback;
+  const orders = readStorage<Order[]>('orders', []);
+  const trips = readStorage<Trip[]>('trips', []);
+  return { orders: Array.isArray(orders) ? orders : [], trips: Array.isArray(trips) ? trips : [] };
 }
+
+export function parsePayout(value: FormDataEntryValue | null) {
+  const text = String(value ?? '').trim();
+  if (!text) return null;
+  const amount = Number(text);
+  return Number.isInteger(amount) && amount >= 0 && amount <= 999999 ? amount : undefined;
+}
+
+export const DAY_MS = 24 * 60 * 60 * 1000;
+export const INDIA_TIME_ZONE = 'Asia/Kolkata';
 
 export function earningSummary(trips: Trip[], now = new Date(), includeSamples = false) {
   const indiaOffset = 330 * 60 * 1000;
-  const day = 24 * 60 * 60 * 1000;
+  const day = DAY_MS;
   const midnight = Math.floor((+now + indiaOffset) / day) * day - indiaOffset;
   const yesterday = midnight - day;
   const week = midnight - 6 * day;
   const sum = (start: number, end: number) => {
     const rows = trips.filter(trip => (includeSamples || !trip.sample) && trip.endedAt >= start && trip.endedAt < end);
-    return { trips: rows.length, earned_rupees: rows.reduce((value, trip) => value + trip.payout, 0), sample: rows.some(trip => trip.sample) };
+    return { trips: rows.length, earned_rupees: rows.reduce((value, trip) => value + (trip.payout ?? 0), 0), sample: rows.some(trip => trip.sample) };
   };
   const today = sum(+midnight, +now + 1);
   const yesterdaySoFar = sum(+yesterday, +yesterday + (+now - +midnight) + 1);
@@ -84,7 +97,7 @@ export function earningSummary(trips: Trip[], now = new Date(), includeSamples =
     last_7_days: sum(+week, +now + 1),
     week: Array.from({ length: 7 }, (_, index) => {
       const start = week + index * day;
-      return { day: new Date(start).toLocaleDateString('en-IN', { weekday: 'short', timeZone: 'Asia/Kolkata' }),
+      return { start, day: new Date(start).toLocaleDateString('en-IN', { weekday: 'short', timeZone: INDIA_TIME_ZONE }),
         ...sum(start, start + day) };
     }),
   };

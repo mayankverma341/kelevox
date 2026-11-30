@@ -4,7 +4,7 @@ Kelevox is a voice-first Android and browser copilot for delivery riders in Indi
 
 ## Run the web app
 
-Run **docker compose up --build** from this directory with Docker Compose v2.24 or newer. Open **http://localhost:3000**. The main screen, local delivery queue and earnings work without a .env file. Choose **Browser preview** for local speech or typed commands, and **Load sample deliveries** to try the optional demo data. **Start ride** connects to the same Agora and Sarvam voice stack as Android when configured. Select English in Settings for English speech recognition.
+Run **docker compose up --build** from this directory with Docker Compose v2.24 or newer. Open **http://localhost:3000**. The main screen, local delivery queue and earnings work without a .env file. **Start ride** connects to the same Agora and Sarvam voice stack as Android when configured. **Browser preview** is a test mode for local speech or typed commands. **Load sample deliveries** lets you try the queue. Select English in Settings for English speech recognition.
 
 For local development on Node.js 22 or later, run **npm ci** and **npm run build** in web/, then **npm ci** and **npm start** in backend/. The backend serves the built web UI at the same address.
 
@@ -41,6 +41,8 @@ Android 1.1.5 sends a ride token when stopping voice. Use this version with the 
 Both apps can scan and review delivery orders, save a mapped drop, request an ETA, and draft customer messages by voice. When a building cannot be matched, routing may use a verified street, locality, or PIN-code area and mark the point as approximate. Browser OCR uses Tesseract.js and downloads its model files on first use.
 
 ETA needs a recent device location and a configured maps provider, including for sample deliveries. Hinglish mode shows matching Roman-script captions for live voice. English subtitles can be toggled separately.
+
+On the web, **Mark delivered** moves an order from the queue to the browser’s Earnings history. Tap a day to see its deliveries and add or edit a missing payout. The screen labels sample payouts, and live voice reports real payouts only.
 
 Android can send an approved SMS over the phone’s SIM, place a call to the saved customer or a number the rider says, accept incoming calls by voice on supported phones, and send SOS to configured emergency contacts. The browser can copy an approved SMS draft.
 
