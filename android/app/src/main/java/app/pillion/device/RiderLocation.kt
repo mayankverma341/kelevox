@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
-import android.os.Build
 import android.os.CancellationSignal
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
@@ -67,23 +66,29 @@ class RiderLocation(context: Context) {
     fun ageMs(location: Location): Long = (SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos) / 1_000_000
 
     private fun enabledProviders(): List<String> = buildList {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(LocationManager.FUSED_PROVIDER)
+        add(LocationManager.FUSED_PROVIDER)
         add(LocationManager.GPS_PROVIDER)
         add(LocationManager.NETWORK_PROVIDER)
     }.filter { LocationManagerCompat.hasProvider(manager, it) && manager.isProviderEnabled(it) }
 
     @SuppressLint("MissingPermission")
     private fun lastKnown(providers: List<String>, maxAgeMs: Long): Location? = providers
-        .mapNotNull { manager.getLastKnownLocation(it) }
+        .mapNotNull { runCatching { manager.getLastKnownLocation(it) }.getOrNull() }
         .filter { ageMs(it) <= maxAgeMs }
-        .minByOrNull { it.accuracy }
+        .minByOrNull { if (it.hasAccuracy()) it.accuracy else Float.POSITIVE_INFINITY }
 
     @SuppressLint("MissingPermission")
     private suspend fun currentFrom(provider: String): Location? = suspendCancellableCoroutine { continuation ->
         val signal = CancellationSignal()
         continuation.invokeOnCancellation { signal.cancel() }
-        LocationManagerCompat.getCurrentLocation(manager, provider, signal, ContextCompat.getMainExecutor(appContext)) { location ->
-            if (continuation.isActive) continuation.resume(location)
+        try {
+            LocationManagerCompat.getCurrentLocation(manager, provider, signal, ContextCompat.getMainExecutor(appContext)) { location ->
+                if (continuation.isActive) continuation.resume(location)
+            }
+        } catch (_: SecurityException) {
+            if (continuation.isActive) continuation.resume(null)
+        } catch (_: IllegalArgumentException) {
+            if (continuation.isActive) continuation.resume(null)
         }
     }
 

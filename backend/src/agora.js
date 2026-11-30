@@ -16,8 +16,6 @@ import {
   CALL_RULES,
   FAILURE_MESSAGE,
   FAMILY_JOINED,
-  FILLER_PHRASES,
-  FILLER_PROMPT,
   GREETING,
   RESUMED_CONTEXT,
   RIDE_TIME_UP,
@@ -84,18 +82,7 @@ function buildAgent(ride, resumed) {
       // Tuned for agent conversations and network resilience (riders are on patchy mobile data).
       audio_scenario: 'aiserver',
     },
-    // Agora has no tool-only filler trigger, only "LLM silent for N ms". Chat replies start in
-    // 0.5–1.5 s; tool turns (LLM → tool → LLM) take 2.5 s+, so 1.5 s ≈ fillers on tool turns only.
-    fillerWords: {
-      enable: true,
-      trigger: { mode: 'fixed_time', fixed_time_config: { response_wait_ms: config.fillerWaitMs } },
-      content: {
-        // Agora-hosted generation keeps the filler in the rider's language; static is the fallback.
-        mode: 'generated',
-        generated_config: { prompt: FILLER_PROMPT, fallback_strategy: 'static' },
-        static_config: { phrases: FILLER_PHRASES, selection_rule: 'shuffle' },
-      },
-    },
+    fillerWords: { enable: false },
   })
     .withLlm(buildLlm(ride, resumed))
     .withTools(true);

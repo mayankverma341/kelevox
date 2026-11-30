@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.Messenger
+import android.util.Log
 import app.pillion.BuildConfig
 import app.pillion.data.DropLocation
 import app.pillion.data.Order
@@ -63,11 +64,14 @@ class RideNavigation {
             if (result != Navigator.RouteStatus.OK) {
                 val code = when (result) {
                     Navigator.RouteStatus.LOCATION_DISABLED -> "navigation_location_off"
-                    Navigator.RouteStatus.LOCATION_UNKNOWN, null -> "navigation_no_location_fix"
+                    Navigator.RouteStatus.LOCATION_UNKNOWN -> "navigation_no_location_fix"
+                    null -> "navigation_timeout"
                     Navigator.RouteStatus.NETWORK_ERROR -> "navigation_network_error"
+                    Navigator.RouteStatus.QUOTA_CHECK_FAILED -> "navigation_quota"
                     Navigator.RouteStatus.NO_ROUTE_FOUND -> "navigation_no_route"
                     else -> "navigation_route_unavailable"
                 }
+                Log.w("KelevoxNavigation", "Google route result: ${result ?: "timed out"}")
                 if (_destination.value == null) current.clearDestinations()
                 throw NavigationUnavailable(code)
             }
@@ -105,6 +109,7 @@ class RideNavigation {
                     }
 
                     override fun onError(errorCode: Int) {
+                        Log.w("KelevoxNavigation", "Google Navigator initialization error: $errorCode")
                         val code = when (errorCode) {
                             NavigationApi.ErrorCode.TERMS_NOT_ACCEPTED -> "navigation_terms_required"
                             NavigationApi.ErrorCode.LOCATION_PERMISSION_MISSING -> "navigation_location_required"

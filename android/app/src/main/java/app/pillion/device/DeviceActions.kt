@@ -109,18 +109,17 @@ class DeviceActions(
         return JSONObject()
             .put("lat", fix.latitude)
             .put("lng", fix.longitude)
-            .put("accuracy_m", fix.accuracy.roundToInt())
+            .put("accuracy_m", if (fix.hasAccuracy()) fix.accuracy.roundToInt() else JSONObject.NULL)
             .put("age_s", location.ageMs(fix) / 1000)
     }
 
     // Name and drop only: the customer's number never leaves the phone. A scanned order also says
-    // where its drop is (the demo order sends its address alone, as before).
+    // where its drop is. The demo order already has its destination point.
     private fun order(): JSONObject {
         val order = orders.activeOrder() ?: throw DeviceActionException("no_active_order")
         return JSONObject().put("customer_name", order.customerName).put("drop_address", order.dropAddress)
             .put("order_ref", referenceFor(order)).apply {
             if (order.isSample) put("sample_order", true)
-            if (order.isDemo) return@apply
             when (val drop = order.drop) {
                 is DropLocation.Found -> {
                     put("drop_lat", drop.lat).put("drop_lng", drop.lng)

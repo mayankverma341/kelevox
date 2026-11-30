@@ -78,6 +78,10 @@ data class RideUiState(
 /** What the rider sees after End Ride: the ride is logged as one trip at the active order's payout. */
 data class TripSummary(val startedAt: Long, val endedAt: Long, val order: Order, val safetyEvents: List<EarningsDb.SafetyEvent>)
 
+internal data class DemoVoiceClock(val elapsedMs: Long = 0, val runningSince: Long? = null) {
+    fun elapsedAt(now: Long): Long = elapsedMs + (runningSince?.let { now - it } ?: 0)
+}
+
 private fun isDevanagari(char: Char) = char in 'ऀ'..'ॿ'
 
 /**
@@ -103,6 +107,10 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
     private val voiceConnecting = MutableStateFlow(false)
     private var ride: RideCredentials? = null
     private var rideGeneration = 0
+    private var voiceCleanup: Job? = null
+    private var demoOrder: Order? = null
+    private val _demoVoiceClock = MutableStateFlow<DemoVoiceClock?>(null)
+    internal val demoVoiceClock = _demoVoiceClock.asStateFlow()
     /** Wall-clock start of the current ride (the ride screen's timer counts from it). */
     var rideStartedAt = 0L
         private set
@@ -114,6 +122,7 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
     /** The scanned order, or the seeded demo order (whose number debug builds can set). */
     val order: StateFlow<Order> = repository.orders.order
     val deliveryQueue: StateFlow<List<Order>> = repository.orders.queue
+    val demoPending = repository.orders.demoPending
     val navigationDestination = repository.navigationDestination
     private val _navigationStatus = MutableStateFlow("")
     val navigationStatus: StateFlow<String> = _navigationStatus.asStateFlow()
@@ -144,7 +153,9 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
                 "navigation_not_authorized" -> "Google rejected this app’s navigation key. Check the key’s Android restrictions."
                 "navigation_location_off" -> "Turn on your phone’s location to start directions."
                 "navigation_no_location_fix" -> "Waiting for GPS. Try again with a clear view of the sky."
-                "navigation_network_error" -> "Google Navigation needs an internet connection to find a route."
+                "navigation_network_error" -> "Google Navigation couldn’t reach its routing service. Retry or open Google Maps."
+                "navigation_timeout" -> "Google Navigation took too long. Retry or open Google Maps."
+                "navigation_quota" -> "Google Navigation is temporarily unavailable. Open Google Maps for directions."
                 "navigation_no_route" -> "Google couldn’t find a motorcycle route to this drop. Try a closer delivery."
                 "navigation_address_is_approximate" -> "Add a more precise drop address for directions."
                 "navigation_address_not_found" -> "Check the delivery address and try again."
@@ -280,6 +291,9 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
         }
+        viewModelScope.launch {
+            combine(voice.connection, voice.agentPresent) { _, _ -> Unit }.collect { updateDemoVoiceClock() }
+        }
         if (BuildConfig.DEBUG) {
             viewModelScope.launch {
                 voice.latency.collect { report ->
@@ -315,36 +329,42 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
         subtitlesAsked.clear()
         rideGeneration++
         rideStartedAt = System.currentTimeMillis()
+        demoOrder = order.value.takeIf { it.isDemo || it.isSample }
+        _demoVoiceClock.value = demoOrder?.let { DemoVoiceClock() }
+        repository.orders.startDemoOrder()
         voice.clearTranscript()
         // Safety first: it needs neither the backend nor the internet.
         RideService.start(getApplication())
         safety.onRideStarted()
-        connectVoice(announceSetup = true)
+        safety.announceIfNotSetUp()
+        connectVoice()
     }
 
     /** After the voice dropped or couldn't connect. */
     fun retryVoice() {
-        if (phase.value == Phase.Active && ride == null) connectVoice(announceSetup = false)
+        if (phase.value == Phase.Active && ride == null) connectVoice()
     }
 
-    private fun connectVoice(announceSetup: Boolean) {
+    private fun connectVoice() {
         if (voiceConnecting.value) return
         val generation = rideGeneration
         voiceProblem.value = null
         voiceConnecting.value = true
         viewModelScope.launch {
             try {
-                val started = repository.start()
-                if (generation != rideGeneration || phase.value != Phase.Active) {
-                    // The ride ended while connecting: never leave an agent running.
-                    runCatching { repository.end(started.agentId) }
-                } else {
-                    ride = started
-                    // The greeting can be final before this point: subtitle what's already there.
-                    requestSubtitles(voice.transcript.value)
-                    rideServices = viewModelScope.launch { serveRide(started) }
-                    safety.voice = repository.safetyVoice(started)
-                    safety.liveGuardian = repository.liveGuardian(started)
+                voiceCleanup?.join()
+                if (generation == rideGeneration && phase.value == Phase.Active) {
+                    val started = repository.start()
+                    if (generation != rideGeneration || phase.value != Phase.Active) {
+                        runCatching { repository.end(started.agentId) }
+                    } else {
+                        ride = started
+                        updateDemoVoiceClock()
+                        requestSubtitles(voice.transcript.value)
+                        rideServices = viewModelScope.launch { serveRide(started) }
+                        safety.voice = repository.safetyVoice(started)
+                        safety.liveGuardian = repository.liveGuardian(started)
+                    }
                 }
             } catch (error: TimeoutCancellationException) {
                 onVoiceFailed(generation, error)
@@ -357,11 +377,19 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (generation != rideGeneration) {
                 // A new ride started while this (older) attempt was running: connect that one now.
-                if (phase.value == Phase.Active && ride == null && voiceProblem.value == null) connectVoice(announceSetup = true)
+                if (phase.value == Phase.Active && ride == null && voiceProblem.value == null) connectVoice()
                 return@launch
             }
-            if (announceSetup && phase.value == Phase.Active) safety.announceIfNotSetUp()
         }
+    }
+
+    private fun updateDemoVoiceClock() {
+        val clock = _demoVoiceClock.value ?: return
+        val ready = phase.value == Phase.Active && ride != null &&
+            voice.connection.value == ConnectionState.Connected && voice.agentPresent.value
+        val now = SystemClock.elapsedRealtime()
+        if (ready && clock.runningSince == null) _demoVoiceClock.value = clock.copy(runningSince = now)
+        if (!ready && clock.runningSince != null) _demoVoiceClock.value = DemoVoiceClock(clock.elapsedAt(now))
     }
 
     private fun onVoiceFailed(generation: Int, error: Exception) {
@@ -373,12 +401,13 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
     private fun dropVoice(message: String) {
         val current = ride ?: return
         ride = null
+        updateDemoVoiceClock()
         rideServices?.cancel()
         rideServices = null
         safety.voice = null
         safety.liveGuardian = null
         voiceProblem.value = message
-        viewModelScope.launch {
+        voiceCleanup = viewModelScope.launch {
             runCatching { repository.end(current.agentId) }
                 .onFailure { Log.w(TAG, "Agent stop failed; it will idle-stop on its own", it) }
         }
@@ -521,6 +550,7 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
     private fun finishRide() {
         stopDirections()
         phase.value = Phase.Ending
+        updateDemoVoiceClock()
         val current = ride
         ride = null
         rideServices?.cancel()
@@ -529,15 +559,23 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
         safety.voice = null
         safety.onRideEnded() // stops the ride service and its sensors
         val startedAt = rideStartedAt
-        val order = repository.orders.order.value
+        val completedDemo = demoOrder
+        val order = completedDemo ?: repository.orders.order.value
+        val demoDuration = _demoVoiceClock.value?.elapsedMs
+        completedDemo?.let(repository.orders::completeDemoOrder)
+        val endedAt = System.currentTimeMillis()
+        val countedStart = demoDuration?.let { endedAt - it } ?: startedAt
         viewModelScope.launch {
-            val endedAt = System.currentTimeMillis()
-            runCatching { repository.recordTrip(startedAt, endedAt) }
-                .onFailure { Log.w(TAG, "Trip not recorded", it) }
+            if (demoDuration != 0L) {
+                runCatching { repository.recordTrip(countedStart, endedAt, order) }
+                    .onFailure { Log.w(TAG, "Trip not recorded", it) }
+            }
             val events = withContext(Dispatchers.IO) { runCatching { db.safetyEvents(startedAt, endedAt + 1) }.getOrDefault(emptyList()) }
-            _tripSummary.value = TripSummary(startedAt, endedAt, order, events)
+            val summaryOrder = if (demoDuration == 0L) order.copy(payoutRupees = 0) else order
+            _tripSummary.value = TripSummary(countedStart, endedAt, summaryOrder, events)
             refreshToday()
             voice.setMicMuted(false)
+            voiceCleanup?.join()
             if (current != null) {
                 runCatching { repository.end(current.agentId) }
                     .onFailure { Log.w(TAG, "Agent stop failed; it will idle-stop on its own", it) }

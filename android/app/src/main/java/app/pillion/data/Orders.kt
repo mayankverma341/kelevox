@@ -75,6 +75,7 @@ class SeededOrderSource(context: Context) : OrderSource {
             dropAddress = "Laxmi Nagar Metro Station, Delhi",
             dropArea = "Laxmi Nagar",
             payoutRupees = 48,
+            drop = DropLocation.Found(28.6305, 77.2776, false),
             isDemo = true,
         )
     }
@@ -98,9 +99,23 @@ class ActiveOrderSource(context: Context) : OrderSource {
     val setAside: StateFlow<Order?> = _setAside.asStateFlow()
     private val _queue = MutableStateFlow(loadQueue().ifEmpty { listOfNotNull(stored) })
     val queue: StateFlow<List<Order>> = _queue.asStateFlow()
+    private val _demoPending = MutableStateFlow(false)
+    val demoPending: StateFlow<Boolean> = _demoPending.asStateFlow()
 
     override fun activeOrder(): Order = _order.value
-    override fun pendingOrders(): List<Order> = _queue.value
+    override fun pendingOrders(): List<Order> = if (_demoPending.value) {
+        listOf(seeded.activeOrder()) + _queue.value
+    } else {
+        _queue.value
+    }
+
+    fun startDemoOrder() { _demoPending.value = _order.value.isDemo }
+
+    fun completeDemoOrder(rideOrder: Order) {
+        _demoPending.value = false
+        if (rideOrder.isDemo && _order.value.isDemo) restore()
+        if (rideOrder.isSample && rideOrder.queueId.isNotBlank()) remove(rideOrder.queueId)
+    }
 
     fun set(order: Order): Order {
         val saved = order.withQueueId()

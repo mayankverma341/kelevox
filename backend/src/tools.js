@@ -1,4 +1,5 @@
 import { config } from './config.js';
+import { reverseLocation } from './maps/geoapify.js';
 import { classifyTurn, JevSkipped } from './jev.js';
 import { geocodeAddress, MapsError, PLACE_CATEGORIES, placesNear, routeTo } from './maps/index.js';
 import { askPhone, notifyRider, PhoneError, prefetch, takePrefetched } from './rides.js';
@@ -59,9 +60,13 @@ export function toolDefinitions(platform = 'android') {
     ...callTools,
     tool(
       'getNextDropEta',
-      'Road distance and travel time by motorbike from the rider to the next drop address. Use when the rider asks how far the next drop or customer is, or when they will reach.',
+      'Motorbike distance and travel time to the active delivery. Use for how long the delivery will take, when I will reach, or how far to the customer.',
+      {},
+      25_000,
     ),
     tool('getPendingDeliveries', 'Count the queued deliveries and read the next few stops in their saved order.'),
+    tool('getCurrentTime', 'Get the current clock time in India. Use for what time is it now, never for a delivery ETA.'),
+    tool('getCurrentLocation', 'Get the rider’s current or last known location and its accuracy. Use for where am I or exact location, never answer with an ETA.', {}, 18_000),
     tool(
       'controlNavigation',
       'Start turn-by-turn directions to the current delivery, repeat the next instruction, stop guidance, or report the active route ETA.',
@@ -149,6 +154,17 @@ const handlers = {
   async getPendingDeliveries(ctx) {
     const body = await askPhone(ctx.ride, 'deliveries');
     return { body, line: null };
+  },
+
+  async getCurrentTime() {
+    const time = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true });
+    return { body: { time: time.format(new Date()), timezone: 'India Standard Time' }, line: null };
+  },
+
+  async getCurrentLocation(ctx) {
+    const location = await askPhone(ctx.ride, 'location');
+    const place = await reverseLocation(location);
+    return { body: { place, approximate: true, accuracy_m: location.accuracy_m, ...locationAge(location) }, line: null };
   },
 
   async controlNavigation(ctx, { action }) {
@@ -301,10 +317,8 @@ async function confirmationGate(ride, pending) {
 }
 
 async function nextDropRoute(ride) {
-  let location;
-  let order;
+  const order = await askPhone(ride, 'order');
   if (ride.platform === 'web') {
-    order = await askPhone(ride, 'order');
     const sample = order.sample_route;
     if (Number.isFinite(sample?.distanceMeters) && Number.isFinite(sample?.durationSeconds)) {
       return {
@@ -314,9 +328,13 @@ async function nextDropRoute(ride) {
         sample: true,
       };
     }
+  }
+  let location;
+  try {
     location = await askPhone(ride, 'location');
-  } else {
-    [location, order] = await Promise.all([askPhone(ride, 'location'), askPhone(ride, 'order')]);
+  } catch (error) {
+    if (!(error instanceof PhoneError)) throw error;
+    throw new PhoneError(error.code, { ...error.detail, active_order: true, drop_address: order.drop_address });
   }
   const drop = await dropPoint(order, location);
   const route = await routeTo(location, drop.destination);
@@ -324,6 +342,7 @@ async function nextDropRoute(ride) {
     drop_address: order.drop_address,
     // Only the drop's locality is known (scanned address): the time is rough.
     ...(drop.approximate && { drop_precision: 'area' }),
+    ...(location.accuracy_m == null || location.accuracy_m > 100 ? { origin_precision: 'approximate' } : {}),
     distance_km: round1(route.distanceMeters / 1000),
     minutes: Math.max(1, Math.round(route.durationSeconds / 60)),
     // 'live' (Google) or 'typical_estimate' (Geoapify: usual traffic, not today's).
@@ -398,8 +417,20 @@ export async function runTool(ride, name, args) {
 // which language the rider's latest words (posted by the app) were in.
 const HINGLISH_WORDS = /\b(kya|kitna|kitne|kitni|kahan|kaha|hai|hain|batao|bata|mujhe|mera|meri|aaj|kal|paas|karo|chahiye|nahi|haan|bhai)\b/i;
 
+const UNSUPPORTED_SCRIPTS = [
+  [/\p{Script=Gujarati}/u, 'Gujarati'],
+  [/\p{Script=Bengali}/u, 'Bengali'],
+  [/\p{Script=Gurmukhi}/u, 'Punjabi'],
+  [/\p{Script=Tamil}/u, 'Tamil'],
+  [/\p{Script=Telugu}/u, 'Telugu'],
+  [/\p{Script=Malayalam}/u, 'Malayalam'],
+  [/\p{Script=Oriya}/u, 'Odia'],
+];
+
 export function replyLanguage(turn, preferred) {
   if (!turn || Date.now() - turn.at > 60_000) return null;
+  const unsupported = UNSUPPORTED_SCRIPTS.find(([script]) => script.test(turn.text));
+  if (unsupported) return unsupported[1] + ', only a brief supported-language notice';
   if (/[\u0C80-\u0CFF]/u.test(turn.text)) return 'Kannada';
   if (preferred === 'mr-IN' && /[\u0900-\u097F]/u.test(turn.text)) return 'Marathi';
   return /[ऀ-ॿ]/.test(turn.text) || HINGLISH_WORDS.test(turn.text) ? 'Hindi, in Devanagari script' : 'English only';

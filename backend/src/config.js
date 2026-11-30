@@ -82,12 +82,10 @@ export const config = {
     maxRidesPerDay: Number(env('MAX_RIDES_PER_DAY', '40')),
     maxAgentMinutesPerDay: Number(env('MAX_AGENT_MINUTES_PER_DAY', '300')),
     maxConcurrentRides: Number(env('MAX_CONCURRENT_RIDES', '5')),
-    startsPer10Min: Number(env('MAX_STARTS_PER_10_MIN', '4')), // per IP and per device
+    startsPer10Min: Number(env('MAX_STARTS_PER_10_MIN', '12')), // per IP and per device
   },
   // /debug/* (think, history, latency). Default: on in local mode, off in public mode.
   debugRoutes: env('DEBUG_ROUTES', env('APP_KEY') || env('RENDER') === 'true' ? 'false' : 'true').toLowerCase() === 'true',
-  // Filler words play when the LLM hasn't started answering after this long (in practice: tool calls).
-  fillerWaitMs: Number(env('FILLER_WAIT_MS', '1500')),
   port: Number(env('PORT', '3000')),
   host: env('HOST', '127.0.0.1'),
   tokenExpirySeconds: Number(env('TOKEN_EXPIRY_SECONDS', '14400')),
@@ -112,7 +110,6 @@ export function validateConfig() {
   if (config.publicBaseUrl && !config.publicBaseUrl.startsWith('https://')) {
     problems.push('PUBLIC_BASE_URL must be an https:// URL (Agora only calls HTTPS tools)');
   }
-  if (!(config.fillerWaitMs >= 100 && config.fillerWaitMs <= 10000)) problems.push('FILLER_WAIT_MS must be 100–10000');
   if (!['geoapify', 'google'].includes(config.maps.provider)) problems.push('MAPS_PROVIDER must be "geoapify" or "google"');
   if (config.appKey && config.appKey.length < 24) problems.push('APP_KEY must be at least 24 characters');
   for (const [name, value] of Object.entries({

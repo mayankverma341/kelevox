@@ -210,7 +210,6 @@ class SafetyMonitor(
     fun announceIfNotSetUp() {
         if (contacts.contacts.value.isNotEmpty()) return
         emit("⚠ SOS not set up: add an emergency contact", failed = true)
-        scope.launch { say(SafetyLine.NOT_SET_UP, interrupt = false) }
     }
 
     // ---- Inputs.

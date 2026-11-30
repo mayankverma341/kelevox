@@ -17,14 +17,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.pillion.data.Order
+import app.pillion.R
 import app.pillion.ui.components.PillionCard
 import app.pillion.ui.theme.Pillion
 
 @Composable
 internal fun DeliveryQueueCard(
     orders: List<Order>,
+    demoPending: Boolean,
     active: Order,
     destination: String?,
     status: String,
@@ -34,6 +37,7 @@ internal fun DeliveryQueueCard(
     removeDelivery: (String) -> Unit,
     startDirections: () -> Unit,
     stopDirections: () -> Unit,
+    openMaps: () -> Unit,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val colors = Pillion.colors
@@ -45,11 +49,13 @@ internal fun DeliveryQueueCard(
         ) {
             Column(Modifier.weight(1f)) {
                 Text("Delivery queue", style = MaterialTheme.typography.titleMedium, color = colors.ink)
-                Text(orders.size.toString() + " pending", style = MaterialTheme.typography.bodyMedium, color = colors.inkSecondary)
+                val pending = orders.size + if (demoPending) 1 else 0
+                Text("$pending pending", style = MaterialTheme.typography.bodyMedium, color = colors.inkSecondary)
             }
             TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Hide queue" else "Open queue") }
         }
         if (expanded) {
+            if (demoPending) Text("Demo delivery · Laxmi Nagar", color = colors.ink)
             orders.forEachIndexed { index, order ->
                 Column(Modifier.fillMaxWidth()) {
                     Text(
@@ -89,5 +95,8 @@ internal fun DeliveryQueueCard(
             TextButton(onClick = startDirections, enabled = !status.endsWith("…")) { Text("Directions") }
         }
         if (status.isNotBlank()) Text(status, color = colors.inkSecondary, style = MaterialTheme.typography.bodySmall)
+        if (destination == null && status.isNotBlank() && !status.endsWith("…") && active.dropAddress.isNotBlank()) {
+            TextButton(onClick = openMaps) { Text(stringResource(R.string.open_google_maps)) }
+        }
     }
 }

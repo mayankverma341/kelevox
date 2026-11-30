@@ -29,6 +29,20 @@ function url(path, params) {
   return `${BASE}${path}?${new URLSearchParams({ ...params, apiKey: config.maps.geoapifyApiKey })}`;
 }
 
+/** Explain a device fix at the precision it supports. The result is a map label, not a fix. */
+export async function reverseLocation({ lat, lng, accuracy_m: accuracy }) {
+  const cityOnly = accuracy == null || accuracy > 1_000;
+  const result = await fetchJson(url('/v1/geocode/reverse', {
+    lat, lon: lng, format: 'json', limit: 1, ...(cityOnly && { type: 'city' }),
+  }));
+  const hit = result.results?.[0];
+  const label = cityOnly ? hit?.city || hit?.formatted
+    : accuracy > 100 ? hit?.suburb || hit?.district || hit?.city || hit?.state
+    : hit?.formatted;
+  if (!label) throw new MapsError('location_label_unavailable');
+  return label;
+}
+
 // A rider's drop address doesn't move; don't geocode it on every ETA question.
 const geocoded = new Map();
 

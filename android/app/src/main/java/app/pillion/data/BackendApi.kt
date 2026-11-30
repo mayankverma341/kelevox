@@ -49,7 +49,7 @@ private fun refusalMessage(code: String): String? = when (code) {
     "demo_limit_reached" -> "Demo limit reached for today. Try again later."
     "rides_paused" -> "Kelevox's voice is paused right now."
     "server_busy" -> "Kelevox is busy with other riders. Try again in a minute."
-    "slow_down" -> "Too many tries. Wait a minute, then tap Retry."
+    "slow_down" -> "Too many voice starts in ten minutes. Try again after a short break."
     "app_key_required" -> "This version of Kelevox can't use the server. Please update the app."
     else -> null
 }

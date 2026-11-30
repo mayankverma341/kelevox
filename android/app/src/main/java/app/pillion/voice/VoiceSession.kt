@@ -376,7 +376,7 @@ class VoiceSession(context: Context) {
         override fun onAudioRouteChanged(routing: Int) {
             rtcEngine?.let { engine ->
                 applyAiAudioParameters(engine, routing)
-                engine.adjustPlaybackSignalVolume(if (routing == Constants.AUDIO_ROUTE_SPEAKERPHONE) 135 else 100)
+                engine.adjustPlaybackSignalVolume(if (routing == Constants.AUDIO_ROUTE_SPEAKERPHONE) 108 else 100)
             }
         }
 
@@ -444,6 +444,7 @@ class VoiceSession(context: Context) {
             // turn_status: 0 = in progress, 1 = finished, 2 = interrupted.
             "assistant.transcription" -> {
                 val status = json.optInt("turn_status", 1)
+                if (status == 0) return // the generated text can run ahead of the audio
                 upsertLine(
                     speaker = Speaker.Pillion,
                     turnId = turnId,
@@ -532,6 +533,7 @@ class VoiceSession(context: Context) {
         synchronized(transcriptLines) {
             val existing = transcriptLines[key]
             if (existing == null && clean.isEmpty()) return
+            if (existing?.isFinal == true && !isFinal) return
             transcriptLines[key] = TranscriptLine(
                 key = key,
                 speaker = speaker,

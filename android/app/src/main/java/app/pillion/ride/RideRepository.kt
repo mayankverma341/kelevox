@@ -24,8 +24,8 @@ import app.pillion.safety.SafetyLine
 import app.pillion.safety.SafetyPhrases
 import app.pillion.safety.SafetyState
 import app.pillion.safety.SafetyVoice
-import app.pillion.voice.AgentState
 import app.pillion.voice.ConnectionState
+import app.pillion.voice.VoiceException
 import app.pillion.voice.VoiceSession
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -39,9 +39,9 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -110,6 +110,8 @@ class RideRepository(
         voice.keepAudioWhileRinging = ride.callAnswer && uiPrefs.answerCalls.value
         try {
             voice.join(ride)
+            val present = withTimeoutOrNull(12_000) { voice.agentPresent.first { it } }
+            if (present != true) throw VoiceException("The voice agent didn’t join. Tap Retry voice.")
         } catch (error: Throwable) {
             // Never leave an agent running (and billing) if we couldn't connect to it.
             withContext(NonCancellable) {
@@ -130,7 +132,6 @@ class RideRepository(
                 val existing = order.drop
                 val drop = when {
                     existing is DropLocation.Found -> existing
-                    order.isDemo -> DropLocation.Found(28.6305, 77.2776, false)
                     else -> locateDrop(order).first as? DropLocation.Found
                 } ?: throw NavigationUnavailable("navigation_address_not_found")
                 navigation.start(order, drop)
@@ -147,17 +148,15 @@ class RideRepository(
      */
     fun safetyVoice(ride: RideCredentials) = SafetyVoice { text, interrupt ->
         if (voice.connection.value != ConnectionState.Connected || !voice.agentPresent.value) return@SafetyVoice false
-        val wasSpeaking = voice.agentState.value == AgentState.Speaking
         try {
             api.say(ride.rideToken, text, interrupt)
+            true
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
             Log.w(TAG, "Agora say failed; the phone speaks instead", error)
-            return@SafetyVoice false
+            false
         }
-        // An interrupting say while the agent talks may not change its state; otherwise wait for it.
-        wasSpeaking || withTimeoutOrNull(SAY_START_TIMEOUT_MS) { voice.agentState.first { it == AgentState.Speaking } } != null
     }
 
     /** This ride's Live Guardian, or null when the backend has it off. */
@@ -381,8 +380,7 @@ class RideRepository(
     }
 
     /** Adds the finished ride to the trip history, paid at the active order's payout (seeded for now). */
-    suspend fun recordTrip(startedAt: Long, endedAt: Long) = withContext(Dispatchers.IO) {
-        val order = orders.activeOrder()
+    suspend fun recordTrip(startedAt: Long, endedAt: Long, order: Order) = withContext(Dispatchers.IO) {
         earnings.addLiveTrip(startedAt, endedAt, order.dropArea, order.payoutRupees)
     }
 
@@ -405,7 +403,6 @@ class RideRepository(
         const val RING_SETTLE_MS = 400L
         // After the phone's own question: the mic may still be finishing it (ASR, room echo).
         const val CALL_DEAF_AFTER_MS = 1_500L
-        const val SAY_START_TIMEOUT_MS = 3_000L
         const val AGENT_BACK_TIMEOUT_MS = 20_000L
         const val NEAR_MAX_AGE_MS = 30 * 60_000L
     }

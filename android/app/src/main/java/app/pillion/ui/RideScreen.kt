@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.widget.Toast
@@ -170,6 +171,8 @@ fun RideRoute(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val order by viewModel.order.collectAsStateWithLifecycle()
     val queue by viewModel.deliveryQueue.collectAsStateWithLifecycle()
+    val demoPending by viewModel.demoPending.collectAsStateWithLifecycle()
+    val demoVoiceClock by viewModel.demoVoiceClock.collectAsStateWithLifecycle()
     val navigationDestination by viewModel.navigationDestination.collectAsStateWithLifecycle()
     val navigationStatus by viewModel.navigationStatus.collectAsStateWithLifecycle()
     val setAsideOrder by viewModel.setAsideOrder.collectAsStateWithLifecycle()
@@ -194,11 +197,16 @@ fun RideRoute(
     val activity = LocalActivity.current
     var micPrompt by rememberSaveable { mutableStateOf(MicPrompt.None) }
     var cameraRefused by rememberSaveable { mutableStateOf(false) }
-    // GPS notice: shown for 8 s each time a ride loses GPS (or until closed), not for the whole ride.
+    // Debounce weak fixes and let a dismissed notice stay dismissed for this ride.
     var gpsNoticeVisible by remember { mutableStateOf(false) }
-    LaunchedEffect(state.rideActive, gpsAvailable) {
-        gpsNoticeVisible = state.rideActive && !gpsAvailable
-        if (gpsNoticeVisible) {
+    var gpsNoticeShown by remember(viewModel.rideStartedAt) { mutableStateOf(false) }
+    val needsGpsNotice = state.rideActive && (demoVoiceClock == null || navigationDestination != null)
+    LaunchedEffect(needsGpsNotice, gpsAvailable) {
+        gpsNoticeVisible = false
+        if (needsGpsNotice && !gpsAvailable && !gpsNoticeShown) {
+            delay(20_000)
+            gpsNoticeShown = true
+            gpsNoticeVisible = true
             delay(8_000)
             gpsNoticeVisible = false
         }
@@ -234,6 +242,15 @@ fun RideRoute(
                 arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
             )
         }
+    }
+    val openMaps: () -> Unit = {
+        val uri = Uri.parse("https://www.google.com/maps/dir/").buildUpon()
+            .appendQueryParameter("api", "1")
+            .appendQueryParameter("destination", order.dropAddress)
+            .appendQueryParameter("travelmode", "two-wheeler")
+            .appendQueryParameter("dir_action", "navigate")
+            .build()
+        context.startSafely(Intent(Intent.ACTION_VIEW, uri))
     }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
@@ -378,6 +395,7 @@ fun RideRoute(
     val queueCard: @Composable () -> Unit = {
         DeliveryQueueCard(
             orders = queue,
+            demoPending = demoPending,
             active = order,
             destination = navigationDestination,
             status = navigationStatus,
@@ -387,6 +405,7 @@ fun RideRoute(
             removeDelivery = viewModel::removeDelivery,
             startDirections = onDirections,
             stopDirections = viewModel::stopDirections,
+            openMaps = openMaps,
         )
     }
     RideScreen(
@@ -401,6 +420,8 @@ fun RideRoute(
         navigationStatus = navigationStatus,
         onDirections = onDirections,
         onStopDirections = viewModel::stopDirections,
+        onOpenMaps = openMaps,
+        demoVoiceClock = demoVoiceClock,
         rideStartedAt = viewModel.rideStartedAt,
         muted = muted,
         riderLevel = riderLevel,
@@ -483,6 +504,8 @@ private fun RideScreen(
     navigationStatus: String,
     onDirections: () -> Unit,
     onStopDirections: () -> Unit,
+    onOpenMaps: () -> Unit,
+    demoVoiceClock: DemoVoiceClock?,
     rideStartedAt: Long,
     muted: Boolean,
     riderLevel: State<Float>,
@@ -571,7 +594,7 @@ private fun RideScreen(
                 Row(gutter.padding(top = 20.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     VoicePill(status)
                     Box(Modifier.weight(1f))
-                    RideClock(rideStartedAt)
+                    RideClock(rideStartedAt, demoVoiceClock)
                 }
             } else {
                 Row(
@@ -637,6 +660,7 @@ private fun RideScreen(
                         directionsEnabled = state.status != RideStatus.Ending,
                         onDirections = onDirections,
                         onStopDirections = onStopDirections,
+                        onOpenMaps = onOpenMaps,
                         onClick = { sheet = Sheet.Order },
                         modifier = gutter.padding(top = 14.dp),
                     )
@@ -750,15 +774,17 @@ private fun VoicePill(status: ShownStatus) {
 
 /** Time on this ride ("42:18", past an hour "1:42:18") over "on ride". */
 @Composable
-private fun RideClock(startedAt: Long) {
+private fun RideClock(startedAt: Long, demoVoiceClock: DemoVoiceClock?) {
     val colors = Pillion.colors
-    val now by produceState(System.currentTimeMillis(), startedAt) {
-        while (true) {
-            value = System.currentTimeMillis()
-            delay(1_000 - value % 1_000)
+    val seconds by produceState(0L, startedAt, demoVoiceClock) {
+        do {
+            val elapsed = demoVoiceClock?.elapsedAt(SystemClock.elapsedRealtime()) ?: (System.currentTimeMillis() - startedAt)
+            value = (elapsed / 1_000).coerceAtLeast(0)
+            if (demoVoiceClock != null && demoVoiceClock.runningSince == null) break
+            delay(1_000 - elapsed.coerceAtLeast(0) % 1_000)
         }
+        while (true)
     }
-    val seconds = ((now - startedAt) / 1_000).coerceAtLeast(0)
     val text = if (seconds >= 3_600) {
         "%d:%02d:%02d".format(seconds / 3_600, seconds / 60 % 60, seconds % 60)
     } else {
@@ -767,7 +793,7 @@ private fun RideClock(startedAt: Long) {
     val description = pluralStringResource(R.plurals.ride_time_description, (seconds / 60).toInt(), (seconds / 60).toInt())
     Column(horizontalAlignment = Alignment.End, modifier = Modifier.clearAndSetSemantics { contentDescription = description }) {
         Text(text, style = RideType.figure, color = colors.ink)
-        Text(stringResource(R.string.on_ride), style = RideType.caption.copy(fontSize = 12.sp, lineHeight = 16.sp), color = colors.inkSecondary)
+        Text(stringResource(if (demoVoiceClock == null) R.string.on_ride else R.string.demo_voice_time), style = RideType.caption.copy(fontSize = 12.sp, lineHeight = 16.sp), color = colors.inkSecondary)
     }
 }
 
@@ -955,6 +981,7 @@ private fun NextDropCard(
     directionsEnabled: Boolean,
     onDirections: () -> Unit,
     onStopDirections: () -> Unit,
+    onOpenMaps: () -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1003,6 +1030,11 @@ private fun NextDropCard(
                 style = RideType.caption,
                 color = colors.inkSecondary,
             )
+        }
+        if (!navigationActive && navigationStatus.isNotBlank() && !navigationStatus.endsWith("…") && order.dropAddress.isNotBlank()) {
+            TextButton(onClick = onOpenMaps, modifier = Modifier.padding(horizontal = 8.dp)) {
+                Text(stringResource(R.string.open_google_maps))
+            }
         }
     }
 }
