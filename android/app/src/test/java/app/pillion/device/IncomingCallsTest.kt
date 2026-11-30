@@ -91,6 +91,8 @@ class IncomingCallsTest {
         assertEquals(CallReply.Decline, CallReplies.classifyDirect("Not now"))
         assertEquals(CallReply.Unclear, CallReplies.classifyDirect("Yes, send the delivery message"))
         assertEquals(CallReply.Answer, CallReplies.classifyDirect("हो घ्या"))
+        assertEquals(CallReply.Answer, CallReplies.classifyDirect("हो"))
+        assertEquals(CallReply.Answer, CallReplies.classify("हो"))
         assertEquals(CallReply.Decline, CallReplies.classifyDirect("ಈಗ ಬೇಡ"))
     }
 

@@ -90,21 +90,24 @@ object CallReplies {
         "yes", "yeah", "yep", "ok", "okay", "answer", "answer it", "pick up", "pick it up", "connect", "accept",
         "haan", "han", "haa", "ha", "haanji", "haan ji", "ji haan", "utha", "uthao", "utha lo", "uthalo", "utha do", "uthado", "theek hai", "thik hai", "kar do",
         "हां", "हा", "हांजी", "हां जी", "जी हां", "उठा", "उठाओ", "उठा लो", "उठालो", "उठा दो", "उठाइए", "ठीक है", "कर दो", "यस", "ओके", "आंसर", "कनेक्ट",
-        "ಹೌದು", "ಕರೆ ಸ್ವೀಕರಿಸಿ", "ಹೌದು ಸ್ವೀಕರಿಸಿ", "हो", "कॉल घ्या", "हो घ्या",
+        "ಹೌದು", "ಕರೆ ಸ್ವೀಕರಿಸಿ", "ಹೌದು ಸ್ವೀಕರಿಸಿ", "कॉल घ्या", "हो घ्या",
     )
 
     fun classifyDirect(transcript: String): CallReply {
         val text = SafetyPhrases.normalize(transcript)
         return when {
             DECLINE.any { SafetyPhrases.normalize(it) == text } -> CallReply.Decline
-            ANSWER.any { SafetyPhrases.normalize(it) == text } ||
+            text == "हो" || ANSWER.any { SafetyPhrases.normalize(it) == text } ||
                 text in setOf("yes answer it", "yes pick it up", "haan utha lo", "हां उठाओ", "हां उठा लो") -> CallReply.Answer
             else -> CallReply.Unclear
         }
     }
 
     fun classify(transcript: String): CallReply {
-        val text = " ${SafetyPhrases.normalize(transcript)} "
+        val normalized = SafetyPhrases.normalize(transcript)
+        // Marathi "हो" is yes as a complete reply. In a Hindi sentence it can just mean "be".
+        if (normalized == "हो") return CallReply.Answer
+        val text = " $normalized "
         fun List<String>.found() = any { phrase -> " ${SafetyPhrases.normalize(phrase)} " in text }
         return when {
             DECLINE.found() -> CallReply.Decline
