@@ -7,6 +7,7 @@ import { weatherAt } from './weather.js';
 import { activeAgentCount, familyPresence, startRide, stopAllRides, stopRide } from './agora.js';
 import {
   guardianEnabled,
+  guardianRideForToken,
   joinCredentials,
   linkFor,
   registerLink,
@@ -167,15 +168,19 @@ function isPrivateAddress(address = '') {
 }
 
 // Every ride-scoped call (Agora's tool calls and the rider app's own) carries the ride's secret.
-function withRide(handler) {
+function withRide(handler, resolveRide = rideForToken) {
   return async (req, res) => {
     const token = req.get('authorization')?.replace(/^Bearer\s+/i, '');
-    const ride = rideForToken(token);
+    const ride = resolveRide(token);
     if (!ride) return res.status(401).json({ error: 'unknown_or_ended_ride' });
     if (!rideCallAllowed(ride)) return res.status(429).json({ error: 'slow_down' });
     return handler(ride, req, res);
   };
 }
+
+// Persisted Live Guardian links survive process restarts when in-memory rides do not.
+const guardianRide = (token) => rideForToken(token) ?? guardianRideForToken(token);
+const withGuardianRide = (handler) => withRide(handler, guardianRide);
 
 // Agora ConvoAI custom tools: the LLM decided to call `name` with these arguments.
 app.post(
@@ -345,7 +350,7 @@ function guardianOnly(_req, res, next) {
 app.post(
   '/ride/guardian/link',
   guardianOnly,
-  withRide((ride, req, res) => {
+  withGuardianRide((ride, req, res) => {
     const error = registerLink(ride, { token: req.body?.token, name: req.body?.name });
     res.status(error ? 400 : 200).json(error ? { error } : { ok: true });
   }),
@@ -355,7 +360,7 @@ app.post(
 app.post(
   '/ride/guardian/location',
   guardianOnly,
-  withRide((ride, req, res) => {
+  withGuardianRide((ride, req, res) => {
     const token = req.body?.token;
     if (validPoint(req.body)) {
       const { lat, lng, accuracyM, ageMs } = req.body;
@@ -371,7 +376,7 @@ app.post(
 app.post(
   '/ride/guardian/ok',
   guardianOnly,
-  withRide((ride, req, res) => {
+  withGuardianRide((ride, req, res) => {
     riderIsOk(ride, req.body?.token);
     res.json({ ok: true });
   }),
@@ -381,10 +386,10 @@ app.post(
 app.post(
   '/ride/guardian/presence',
   guardianOnly,
-  withRide((ride, req, res) => {
+  withGuardianRide((ride, req, res) => {
     const present = req.body?.present === true;
     console.log(`[guardian] ride=${ride.channel.slice(-6)} family ${present ? 'joined' : 'left'}`);
-    familyPresence(ride, present);
+    if (!ride.guardianOnly) familyPresence(ride, present);
     res.json({ ok: true });
   }),
 );
@@ -416,12 +421,12 @@ app.get('/g/:token', publicPage, (req, res) => {
 app.get('/g/:token/status', publicPage, (req, res) => {
   const link = liveLink(req);
   if (!link) return res.status(410).json({ error: 'expired' });
-  return res.json(statusOf(link, Boolean(rideForToken(link.rideToken))));
+  return res.json(statusOf(link, Boolean(guardianRide(link.rideToken))));
 });
 
 app.post('/g/:token/join', publicPage, (req, res) => {
   const link = liveLink(req);
-  if (!link || link.riderOkAt || !rideForToken(link.rideToken)) return res.status(410).json({ error: 'expired' });
+  if (!link || link.riderOkAt || !guardianRide(link.rideToken)) return res.status(410).json({ error: 'expired' });
   const credentials = joinCredentials(link);
   if (!credentials) return res.status(429).json({ error: 'slow_down' });
   console.log(`[guardian] link ${shortId(link.token)}: family joining`);

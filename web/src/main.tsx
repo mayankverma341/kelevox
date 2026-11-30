@@ -244,6 +244,11 @@ function App() {
         respond('Navigation stopped.');
       } else if (/repeat|दोबारा|पुन्हा|ಮತ್ತೆ/i.test(words) && activeRoute) {
         respond(activeRoute.route.steps[activeRoute.step]?.text ?? 'You’re at the drop.');
+      } else if (/(?:mark|marked)\s+(?:as\s+)?delivered|delivery\s+(?:done|complete|completed)|delivered\s+(?:the\s+)?order|deliver\s+ho\s+gaya|डिलीवरी\s+हो\s+गई/iu.test(words)) {
+        if (!currentOrder) return respond('No active delivery to mark complete.');
+        await completeOrder(currentOrder);
+        const next = log.current.orders[0];
+        respond(next ? `Marked ${currentOrder.name} delivered. Next stop: ${next.name}.` : `Marked ${currentOrder.name} delivered.`);
       } else if (/pending|baaki|baki|बाकी|ಬಾಕಿ|upcoming|remaining/i.test(words)) {
         const count = orders.length;
         const brief = orders.slice(0, 2).map(order => order.area || order.address).join(' and ');
@@ -388,7 +393,7 @@ function App() {
       setDraft(undefined);
       return { status: 'cancelled' };
     }
-    throw new Error(action === 'order' ? 'no_active_order' : 'android_only');
+    throw new Error(action === 'order' || action === 'complete_delivery' ? 'no_active_order' : 'android_only');
   }
 
   async function startRide() {

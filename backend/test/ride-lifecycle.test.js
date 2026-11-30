@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { config } from '../src/config.js';
-import { linkFor, registerLink, riderIsOk, updateLocation } from '../src/guardian.js';
-import { agentStarted, agentStopped, clientIp, rateLimiter, reserveRideStart, usageToday } from '../src/limits.js';
+import { guardianRideForToken, linkFor, registerLink, riderIsOk, statusOf, updateLocation } from '../src/guardian.js';
+import { agentStarted, agentStopped, clientIp, rateLimiter, reserveRideStart, rideCallAllowed, usageToday } from '../src/limits.js';
 import { guidanceRoute, placesNear, reverseLocation } from '../src/maps/index.js';
 import { acceptCallEvent } from '../src/rides.js';
 import { createStateStore } from '../src/stateStore.js';
@@ -143,4 +143,25 @@ test('File-backed state store persists active Guardian links and daily usage cou
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('guardianRideForToken authenticates persisted Guardian links without an active in-memory ride', () => {
+  const token = 'g'.repeat(24);
+  const ride = { token: 'persisted-ride-token', channel: 'kelevox-g', uid: 100456 };
+  assert.equal(registerLink(ride, { token, name: 'Asha' }), null);
+
+  // Simulates server restart recovery: look up ride stub solely from guardian links without rides.js.
+  const stub = guardianRideForToken(ride.token);
+  assert.ok(stub);
+  assert.equal(stub.guardianOnly, true);
+  assert.equal(rideCallAllowed(stub), true);
+
+  updateLocation(stub, { lat: 28.62, lng: 77.22, accuracyM: 12, ageMs: 0 }, token);
+  const status = statusOf(linkFor(token), Boolean(stub));
+  assert.equal(status.rideEnded, false);
+  assert.equal(status.online, true);
+  assert.equal(status.location.lat, 28.62);
+
+  riderIsOk(stub, token);
+  assert.equal(statusOf(linkFor(token), Boolean(stub)).riderOk, true);
 });

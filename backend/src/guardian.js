@@ -25,6 +25,15 @@ const JOIN_WINDOW_MS = 10 * 60 * 1000;
 export const guardianEnabled = () => config.guardian.enabled && Boolean(config.publicBaseUrl);
 export const shortId = (token) => String(token).slice(0, 6);
 
+/** Unexpired persisted Guardian ride stub when the in-memory ride map was cleared by a restart. */
+export function guardianRideForToken(rideToken) {
+  if (typeof rideToken !== 'string' || !rideToken) return undefined;
+  sweep();
+  const match = [...links.values()].find((link) => link.rideToken === rideToken);
+  if (!match) return undefined;
+  return { token: match.rideToken, channel: match.channel, uid: match.riderUid, guardianOnly: true };
+}
+
 /** The phone put this link in an SOS SMS. Returns an error code, or null when registered. */
 export function registerLink(ride, { token, name }) {
   sweep();

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Check, Clock3, Compass, MapPin, Navigation, Package, Plus, Send, X } from 'lucide-react';
 import { formatDuration, formatMeters, money, parsePayout, whatsappLink, type Order, type Route } from './data';
 
@@ -33,6 +33,11 @@ export function OrderPanel({
 }: OrderPanelProps) {
   const [editingPayout, setEditingPayout] = useState(false);
   const [payoutError, setPayoutError] = useState('');
+
+  useEffect(() => {
+    setEditingPayout(false);
+    setPayoutError('');
+  }, [currentOrder?.id]);
 
   const draftLink = draft?.kind === 'whatsapp' && draft.orderRef === currentOrder?.id && !currentOrder?.sample
     ? whatsappLink(currentOrder?.customerPhone, draft.text) : undefined;

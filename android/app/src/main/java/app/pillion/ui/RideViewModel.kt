@@ -344,6 +344,7 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
         subtitlesAsked.clear()
         rideGeneration++
         rideStartedAt = System.currentTimeMillis()
+        repository.resetRideTracking()
         demoOrder = order.value.takeIf { it.isDemo || it.isSample }
         _demoVoiceClock.value = demoOrder?.let { DemoVoiceClock() }
         repository.orders.startDemoOrder()
@@ -604,19 +605,30 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
         safety.voice = null
         safety.onRideEnded() // stops the ride service and its sensors
         if (current != null) voiceCleanup = stopVoiceOutsideViewModel(current)
+        val midRide = repository.consumeMidRideCompletion()
         val startedAt = rideStartedAt
         val completedDemo = demoOrder
-        val order = completedDemo ?: repository.orders.order.value
+        val activeNow = completedDemo ?: repository.orders.order.value
+        val skipAutoComplete = midRide != null || (completedDemo == null && activeNow.isDemo)
+        val order = midRide?.order ?: activeNow
         val demoDuration = _demoVoiceClock.value?.elapsedMs
         val endedAt = System.currentTimeMillis()
         val countedStart = demoDuration?.let { endedAt - it } ?: startedAt
         viewModelScope.launch {
-            val tripId = if (demoDuration == 0L) -1L else runCatching { repository.recordTrip(countedStart, endedAt, order) }
-                .onFailure { Log.w(TAG, "Trip not recorded", it) }.getOrDefault(-1L)
-            val completed = demoDuration == 0L || tripId > 0L
+            val tripId = when {
+                midRide != null -> midRide.tripId
+                skipAutoComplete || demoDuration == 0L -> -1L
+                else -> runCatching { repository.recordTrip(countedStart, endedAt, order) }
+                    .onFailure { Log.w(TAG, "Trip not recorded", it) }.getOrDefault(-1L)
+            }
+            val completed = !skipAutoComplete && (demoDuration == 0L || tripId > 0L)
             if (completed) repository.orders.completeOrder(order)
             val events = withContext(Dispatchers.IO) { runCatching { db.safetyEvents(startedAt, endedAt + 1) }.getOrDefault(emptyList()) }
-            val summaryOrder = if (!completed || demoDuration == 0L) order.copy(payoutRupees = 0) else order
+            val summaryOrder = when {
+                midRide != null -> midRide.order
+                skipAutoComplete || !completed || demoDuration == 0L -> order.copy(payoutRupees = 0)
+                else -> order
+            }
             _tripSummary.value = TripSummary(
                 startedAt = countedStart,
                 endedAt = endedAt,

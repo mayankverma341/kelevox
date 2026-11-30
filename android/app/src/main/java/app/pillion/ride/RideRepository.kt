@@ -116,13 +116,25 @@ class RideRepository(
     /** Wall-clock start of the currently active drop leg (ride start or previous drop completion). */
     @Volatile
     private var activeOrderStartedAtMs = 0L
+    @Volatile
+    private var lastMidRideCompletion: MidRideCompletion? = null
     private val uiPrefs = appContext.pillion.uiPrefs
     private val contacts = appContext.pillion.contacts
+
+    data class MidRideCompletion(val order: Order, val tripId: Long)
+
+    fun resetRideTracking() {
+        activeOrderStartedAtMs = System.currentTimeMillis()
+        lastMidRideCompletion = null
+    }
+
+    fun consumeMidRideCompletion(): MidRideCompletion? =
+        lastMidRideCompletion.also { lastMidRideCompletion = null }
 
     suspend fun start(): RideCredentials {
         lastRiderText = null
         lastRiderTextAt = 0L
-        activeOrderStartedAtMs = System.currentTimeMillis()
+        if (activeOrderStartedAtMs == 0L) activeOrderStartedAtMs = System.currentTimeMillis()
         val ride = withContext(NonCancellable) { api.startAgent(uiPrefs.voiceLanguage.value.id) }
         voice.keepAudioWhileRinging = ride.callAnswer && uiPrefs.answerCalls.value
         try {
@@ -170,18 +182,13 @@ class RideRepository(
         val completed = orders.activeOrder()
         val now = System.currentTimeMillis()
         val startedAt = activeOrderStartedAtMs.takeIf { it in 1L..now } ?: now
-        recordTrip(startedAt, now, completed)
+        val tripId = runCatching { recordTrip(startedAt, now, completed) }.getOrDefault(-1L)
         orders.completeOrder(completed)
+        lastMidRideCompletion = MidRideCompletion(completed, tripId)
         activeOrderStartedAtMs = now
         navigation.stop()
         val remaining = orders.queue.value.size
         val next = if (remaining > 0) orders.activeOrder() else null
-        val actionLine = if (next != null) {
-            "✓ Delivered · Next: ${next.customerName}"
-        } else {
-            "✓ Delivered (${completed.customerName})"
-        }
-        voice.showActionLine(actionLine, failed = false)
         JSONObject()
             .put("status", "completed")
             .put("completed_name", completed.customerName)
