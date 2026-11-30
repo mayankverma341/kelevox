@@ -12,13 +12,13 @@ import app.pillion.device.SmsSender
 import app.pillion.device.startPhoneCall
 import app.pillion.ride.RideService
 import app.pillion.ui.SafetyAlertActivity
-import kotlin.math.min
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -32,7 +32,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-enum class SosTrigger { Crash, Button, Voice }
+enum class SosTrigger { Crash, CrashTest, Button, Voice;
+    val isCrash get() = this == Crash || this == CrashTest
+}
 
 /** Why an SOS couldn't go out at all. */
 enum class SosProblem { NoContacts, NoSmsPermission, NothingSent }
@@ -78,6 +80,7 @@ sealed interface ManualSosResult {
 fun interface SafetyVoice {
     /** Asks the agent to speak [text] now. True if it took it (and started speaking). */
     suspend fun say(text: String, interrupt: Boolean): Boolean
+    suspend fun playLocalAudio(block: suspend () -> Unit) = block()
 }
 
 /** Live Guardian, when the ride's voice is up and the feature is on. Optional: the SOS never waits on it. */
@@ -263,7 +266,6 @@ class SafetyMonitor(
         Log.i(TAG, "Sending SOS now: $why")
         alertJob?.cancel()
         alertJob = scope.launch {
-            launch { say(SafetyLine.SENDING_NOW, interrupt = true) }
             sendSos(countdown.trigger, why)
         }
     }
@@ -288,7 +290,13 @@ class SafetyMonitor(
      * Feeds a synthetic crash trace through the ride's real detector: the debug sheet's "Simulate
      * crash" and Settings' "Try the crash check". False when no ride is running.
      */
-    fun simulateCrash(): Boolean = sensors?.replay(SyntheticTraces.crash()) ?: false
+    fun simulateCrash(): Boolean = _state.value == SafetyState.Idle && sensors?.replay(SyntheticTraces.crash()) == true
+
+    fun onCrashTestDetected() {
+        if (!rideActive || _state.value != SafetyState.Idle) return
+        emit("Crash test detected. No messages will be sent.")
+        startCountdown(SosTrigger.CrashTest, config.crashCountdownMs)
+    }
 
     /** Debug builds: a note in the ride transcript (e.g. the sensor recorder's file). */
     fun debugNote(text: String) {
@@ -310,27 +318,28 @@ class SafetyMonitor(
 
     private fun startCountdown(trigger: SosTrigger, durationMs: Long) {
         val endsAt = now() + durationMs
-        _state.value = SafetyState.Countdown(trigger, endsAt, durationMs, sosProblem())
+        _state.value = SafetyState.Countdown(trigger, endsAt, durationMs, if (trigger == SosTrigger.CrashTest) null else sosProblem())
         enterAlert()
         alertJob = scope.launch {
             alarm.startAlert()
-            when (trigger) {
-                SosTrigger.Crash -> announce(SafetyLine.ARE_YOU_OK)
-                SosTrigger.Button -> say(SafetyLine.MANUAL_COUNTDOWN, interrupt = true)
-                SosTrigger.Voice -> Unit // the agent's reply to the tool says it
-            }
-            var repeated = trigger != SosTrigger.Crash
-            while (true) {
-                val left = endsAt - now()
-                if (left <= 0) break
-                if (!repeated && left <= config.repeatPromptAtLeftMs) {
-                    repeated = true
-                    announce(SafetyLine.ARE_YOU_OK_AGAIN)
-                    continue
+            var prompt = launch {
+                when (trigger) {
+                    SosTrigger.Crash, SosTrigger.CrashTest -> {
+                        playLocal { alarm.siren(SIREN_MS) }
+                        say(if (trigger == SosTrigger.CrashTest) SafetyLine.CRASH_TEST_CHECK else SafetyLine.ARE_YOU_OK, interrupt = true)
+                    }
+                    SosTrigger.Button -> say(SafetyLine.MANUAL_COUNTDOWN, interrupt = true)
+                    SosTrigger.Voice -> Unit // the agent explains the countdown
                 }
-                alarm.beep()
-                delay(min(1_000, left))
             }
+            if (trigger.isCrash) {
+                delay((endsAt - now() - config.repeatPromptAtLeftMs).coerceAtLeast(0))
+                if (!prompt.isActive) prompt = launch {
+                    say(if (trigger == SosTrigger.CrashTest) SafetyLine.CRASH_TEST_CHECK else SafetyLine.ARE_YOU_OK_AGAIN, interrupt = true)
+                }
+            }
+            delay((endsAt - now()).coerceAtLeast(0))
+            prompt.cancelAndJoin()
             sendSos(trigger, "No answer in ${durationMs / 1000} s")
         }
     }
@@ -339,6 +348,12 @@ class SafetyMonitor(
         val countdown = _state.value as? SafetyState.Countdown ?: return
         alertJob?.cancel()
         alarm.stopAlert()
+        if (countdown.trigger == SosTrigger.CrashTest) {
+            emit("Crash test cancelled. No SMS sent.")
+            setIdle()
+            scope.launch { say(SafetyLine.CANCELLED, interrupt = true) }
+            return
+        }
         db.addSafetyEvent(if (countdown.trigger == SosTrigger.Crash) KIND_CRASH_CANCELLED else KIND_SOS_CANCELLED, why)
         emit("✓ You're OK: SOS cancelled")
         setIdle()
@@ -347,6 +362,13 @@ class SafetyMonitor(
 
     private suspend fun sendSos(trigger: SosTrigger, why: String) {
         alarm.stopAlert() // quiet, so the rider can hear Pillion and be heard
+        if (trigger == SosTrigger.CrashTest) {
+            _state.value = SafetyState.Sos(trigger, emptyList(), null, null, 0, 0)
+            releaseWakeLock()
+            emit("Crash test complete. No SMS sent.")
+            say(SafetyLine.CRASH_TEST_COMPLETE, interrupt = true)
+            return
+        }
         val problem = sosProblem()
         if (problem != null) {
             failWith(trigger, problem, speak = true)
@@ -405,6 +427,10 @@ class SafetyMonitor(
     /** "I'm OK now": stops follow-ups and tells the contacts who got the SOS. */
     private fun endSos() {
         val sos = _state.value as? SafetyState.Sos ?: return
+        if (sos.trigger == SosTrigger.CrashTest) {
+            setIdle()
+            return
+        }
         alertJob?.cancel()
         alarm.stopAlert()
         val told = sos.contacts.filter { it.reached }
@@ -502,11 +528,9 @@ class SafetyMonitor(
         speakOnPhone(line)
     }
 
-    /** The siren first; the agent speaks at the same time (earphones), or the phone right after. */
-    private suspend fun announce(line: SafetyLine) = coroutineScope {
-        val viaAgora = async { sayViaAgora(line, interrupt = true) }
-        alarm.siren(SIREN_MS)
-        if (!viaAgora.await()) speakOnPhone(line)
+    private suspend fun playLocal(block: suspend () -> Unit) {
+        val agent = voice
+        if (agent == null) block() else agent.playLocalAudio(block)
     }
 
     private suspend fun sayViaAgora(line: SafetyLine, interrupt: Boolean): Boolean {
@@ -518,7 +542,9 @@ class SafetyMonitor(
     private suspend fun speakOnPhone(line: SafetyLine) {
         deafUntilMs = Long.MAX_VALUE
         try {
-            if (!alarm.speak(line, language)) Log.w(TAG, "On-device TTS unavailable: \"${line.english}\" not spoken")
+            playLocal {
+                if (!alarm.speak(line, language)) Log.w(TAG, "On-device TTS unavailable: \"${line.english}\" not spoken")
+            }
         } finally {
             deafUntilMs = now() + DEAF_AFTER_SPEAKING_MS
         }
@@ -569,7 +595,7 @@ class SafetyMonitor(
         private const val TICK_MS = 10_000L
         private const val GPS_LOST_MS = 30_000L
         private const val APPROXIMATE_FIX_MS = 60_000L
-        private const val SIREN_MS = 2_000L
+        private const val SIREN_MS = 800L
         private const val AGORA_SAY_TIMEOUT_MS = 4_000L
         private const val DEAF_AFTER_SPEAKING_MS = 1_500L
         private const val LIVE_FIX_MS = 10_000L

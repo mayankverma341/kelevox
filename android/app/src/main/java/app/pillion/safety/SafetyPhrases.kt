@@ -119,6 +119,8 @@ data class SafetyLine(val hindi: String, val english: String) {
             "Messaging your contacts in five seconds. Press the button to stop.",
         )
         val CANCELLED = SafetyLine("ठीक है, SOS रोक दिया। ध्यान से चलिए।", "Okay, SOS cancelled. Ride safe.")
+        val CRASH_TEST_CHECK = SafetyLine("यह crash test है। आप ठीक हैं? कोई message नहीं जाएगा।", "This is a crash test. Are you okay? No messages will be sent.")
+        val CRASH_TEST_COMPLETE = SafetyLine("Crash test पूरा हुआ। कोई message नहीं गया।", "Crash test complete. No messages were sent.")
         val SENDING_NOW = SafetyLine("अभी SOS भेज रही हूँ।", "Sending SOS now.")
         val SOS_FAILED = SafetyLine("SOS SMS नहीं जा पाया। 112 पर call कीजिए।", "The SOS SMS could not be sent. Call one one two.")
         val NO_SMS_PERMISSION = SafetyLine(

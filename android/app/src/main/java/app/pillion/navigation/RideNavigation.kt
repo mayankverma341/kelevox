@@ -82,7 +82,7 @@ class RideNavigation {
             current.setAudioGuidanceSettings(
                 AudioGuidanceSettings.builder()
                     .setVibrationEnabled(false)
-                    .setVolumeLevel(AudioGuidanceSettings.VolumeLevel.HIGH)
+                    .setVolumeLevel(AudioGuidanceSettings.VolumeLevel.NORMAL)
                     .build()
             )
             current.startGuidance()

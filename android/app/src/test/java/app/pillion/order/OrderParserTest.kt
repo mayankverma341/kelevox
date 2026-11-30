@@ -9,6 +9,24 @@ import org.junit.Test
 // OCR text samples of delivery-app order screens. Names, numbers and brands are invented.
 class OrderParserTest {
 
+    @Test
+    fun customerDetailsBeatMapPinsAndTheRiderCard() {
+        val order = OrderParser.parse("""
+            Order #5729631048
+            Customer
+            You are here
+            Nikhil Desai
+            4.7 (2,341 deliveries)
+            Customer Details
+            Maya Sen   Apartment
+            Phone: +91 91000 12345
+            A-302, Sample Residency, Sector 62
+            Noida, Uttar Pradesh - 201309
+            Order Summary
+        """.trimIndent())
+        assertEquals("Maya Sen", order.customerName?.value)
+    }
+
     private fun assertField(value: String, confidence: Confidence, field: Field?) {
         assertEquals(value, field?.value)
         assertEquals(confidence, field?.confidence)

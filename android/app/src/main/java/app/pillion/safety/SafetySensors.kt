@@ -42,6 +42,7 @@ class SafetySensors(context: Context, private val safety: SafetyMonitor) {
     private var thread: HandlerThread? = null
     private var handler: Handler? = null
     private var detector: CrashDetector? = null
+    private var detectorConfig = CrashConfig()
     private var clockOffsetMs: Long? = null
     private var recorder: BufferedWriter? = null
 
@@ -56,6 +57,7 @@ class SafetySensors(context: Context, private val safety: SafetyMonitor) {
         val gyro = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
         val base = if (safety.debug.demoMode.value) CrashConfig.DEMO else CrashConfig()
         val config = accel?.let { base.forSensorRange(it.maximumRange / SensorManager.GRAVITY_EARTH) } ?: base
+        detectorConfig = config
         detector = CrashDetector(config)
         Log.i(TAG, "Crash detection: accel=${accel.describe()} gyro=${gyro.describe()} demo=${safety.debug.demoMode.value} impact=${config.impactG} g (no GPS ${config.impactNoGpsG} g)")
         if (accel == null) Log.w(TAG, "No accelerometer: crash detection off (SOS button still works)")
@@ -78,18 +80,17 @@ class SafetySensors(context: Context, private val safety: SafetyMonitor) {
         if (safety.sensors === this) safety.sensors = null
     }
 
-    /** Debug: runs a trace through the detector as if it had just happened. False if not riding. */
+    /** Exercises the detector algorithm independently of the live sensor stream. */
     fun replay(samples: List<SensorSample>): Boolean {
         val workerHandler = handler ?: return false
         if (samples.isEmpty()) return false
+        val config = detectorConfig
         workerHandler.post {
-            val crashDetector = detector ?: return@post
+            val crashDetector = CrashDetector(config)
             val shift = SystemClock.elapsedRealtime() - samples.last().tMs
             Log.i(TAG, "Replaying ${samples.size} samples (synthetic trace)")
-            crashDetector.reset()
-            samples.forEach { sample -> crashDetector.onSample(sample.shiftedBy(shift))?.let(::report) }
-            // Live readings start again from a clean slate (their timestamps overlap the replay).
-            crashDetector.reset()
+            val crash = samples.firstNotNullOfOrNull { crashDetector.onSample(it.shiftedBy(shift)) as? DetectorEvent.Crash }
+            if (crash != null) main.post { if (safety.sensors === this) safety.onCrashTestDetected() }
         }
         return true
     }

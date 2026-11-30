@@ -34,3 +34,14 @@ test('the clock tool uses Indian time and retains Gujarati when giving a languag
     endRide(ride);
   }
 });
+
+test('the current-delivery tool returns the name without other order details', async (t) => {
+  const ride = createRide({ channel: 'customer-test', uid: 3 });
+  t.after(() => endRide(ride));
+  t.mock.method(globalThis, 'fetch', async (_url, request) => {
+    const { id } = JSON.parse(JSON.parse(request.body).payload);
+    answerFromPhone(ride, { id, ok: true, data: { customer_name: 'Maya Sen', drop_address: 'Test drop' } });
+    return new Response(null, { status: 204 });
+  });
+  assert.deepEqual((await runTool(ride, 'getActiveDelivery', {})).body, { customer_name: 'Maya Sen' });
+});

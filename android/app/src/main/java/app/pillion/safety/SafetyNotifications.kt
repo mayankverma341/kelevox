@@ -40,12 +40,16 @@ class SafetyNotifications(context: Context) {
         }
         createChannel()
         val (title, text, okLabel) = when (state) {
-            is SafetyState.Countdown -> if (state.trigger == SosTrigger.Crash) {
+            is SafetyState.Countdown -> if (state.trigger == SosTrigger.CrashTest) {
+                Triple(R.string.alert_crash_test_title, R.string.alert_crash_test_body, R.string.alert_im_ok)
+            } else if (state.trigger.isCrash) {
                 Triple(R.string.alert_crash_title, R.string.alert_notification_crash_text, R.string.alert_im_ok)
             } else {
                 Triple(R.string.alert_manual_title, R.string.alert_notification_manual_text, R.string.alert_cancel_sos)
             }
-            is SafetyState.Sos -> if (state.problem == null) {
+            is SafetyState.Sos -> if (state.trigger == SosTrigger.CrashTest) {
+                Triple(R.string.alert_crash_test_complete, R.string.alert_crash_test_body, R.string.done)
+            } else if (state.problem == null) {
                 Triple(R.string.alert_sos_sent_title, R.string.alert_notification_sent_text, R.string.alert_im_ok_now)
             } else {
                 Triple(R.string.alert_sos_not_sent_title, R.string.alert_notification_not_sent_text, R.string.alert_im_ok_now)

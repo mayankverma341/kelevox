@@ -146,17 +146,21 @@ class RideRepository(
      * The ride's Agora agent as the voice of a safety alert: Agora's speak API (via the backend)
      * with interrupt priority. True once the agent has taken the text and is speaking.
      */
-    fun safetyVoice(ride: RideCredentials) = SafetyVoice { text, interrupt ->
-        if (voice.connection.value != ConnectionState.Connected || !voice.agentPresent.value) return@SafetyVoice false
-        try {
-            api.say(ride.rideToken, text, interrupt)
-            true
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            Log.w(TAG, "Agora say failed; the phone speaks instead", error)
-            false
+    fun safetyVoice(ride: RideCredentials) = object : SafetyVoice {
+        override suspend fun say(text: String, interrupt: Boolean): Boolean {
+            if (voice.connection.value != ConnectionState.Connected || !voice.agentPresent.value) return false
+            return try {
+                api.say(ride.rideToken, text, interrupt)
+                true
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "Agora say failed; the phone speaks instead", error)
+                false
+            }
         }
+
+        override suspend fun playLocalAudio(block: suspend () -> Unit) = voice.playLocalAudio(block)
     }
 
     /** This ride's Live Guardian, or null when the backend has it off. */
@@ -308,7 +312,9 @@ class RideRepository(
         val language = lastRiderText?.let(SafetyPhrases::languageOf)?.takeIf { it != RiderLanguage.Unknown } ?: RiderLanguage.Hindi
         callDeafUntilMs = Long.MAX_VALUE
         try {
-            if (!safety.alarm.speak(line, language)) Log.w(CALL_TAG, "On-device TTS unavailable: question not spoken")
+            voice.playLocalAudio {
+                if (!safety.alarm.speak(line, language, duringCall = true)) Log.w(CALL_TAG, "On-device TTS unavailable: question not spoken")
+            }
         } finally {
             callDeafUntilMs = System.currentTimeMillis() + CALL_DEAF_AFTER_MS
         }

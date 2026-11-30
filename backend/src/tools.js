@@ -65,6 +65,7 @@ export function toolDefinitions(platform = 'android') {
       25_000,
     ),
     tool('getPendingDeliveries', 'Count the queued deliveries and read the next few stops in their saved order.'),
+    tool('getActiveDelivery', 'Read the name on the current delivery. Use when asked who the current customer is or who the rider is delivering to.'),
     tool('getCurrentTime', 'Get the current clock time in India. Use for what time is it now, never for a delivery ETA.'),
     tool('getCurrentLocation', 'Get the rider’s current or last known location and its accuracy. Use for where am I or exact location, never answer with an ETA.', {}, 18_000),
     tool(
@@ -154,6 +155,13 @@ const handlers = {
   async getPendingDeliveries(ctx) {
     const body = await askPhone(ctx.ride, 'deliveries');
     return { body, line: null };
+  },
+
+  async getActiveDelivery(ctx) {
+    const order = await askPhone(ctx.ride, 'order');
+    const name = String(order.customer_name ?? '').trim();
+    if (!name) throw new ToolError(409, 'customer_name_unavailable');
+    return { body: { customer_name: name }, line: null };
   },
 
   async getCurrentTime() {

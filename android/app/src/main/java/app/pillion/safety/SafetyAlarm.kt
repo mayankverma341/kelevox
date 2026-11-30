@@ -3,9 +3,7 @@ package app.pillion.safety
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
-import android.media.AudioManager
 import android.media.AudioTrack
-import android.media.ToneGenerator
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -20,31 +18,29 @@ import kotlin.math.PI
 import kotlin.math.sin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * The phone's own alarm for a safety alert, independent of Agora and the internet: a two-tone siren
- * and beeps on the alarm stream (loudspeaker, even with earphones in), vibration, and Android's
- * on-device text-to-speech in Hindi or English. Main thread.
+ * The phone's own siren, vibration and Android text-to-speech for safety alerts. Main thread.
  */
 class SafetyAlarm(context: Context) {
 
     private val appContext = context.applicationContext
-    private val audio = appContext.getSystemService(AudioManager::class.java)
     private val alarmAttributes = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_ALARM)
         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
         .build()
-    private val reminderAttributes = AudioAttributes.Builder()
+    private val speechAttributes = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_MEDIA)
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
         .build()
 
     private var tts: TextToSpeech? = null
+    private val playback = Mutex()
     private var ttsReady = false
     private var siren: AudioTrack? = null
-    private var tones: ToneGenerator? = null
-    private var savedAlarmVolume: Int? = null
 
     /** False until the TTS engine is up, or when it has no Hindi voice installed. */
     var hindiVoice = false
@@ -64,7 +60,7 @@ class SafetyAlarm(context: Context) {
             ttsReady = status == TextToSpeech.SUCCESS
             val engine = tts ?: return@TextToSpeech
             if (ttsReady) {
-                engine.setAudioAttributes(alarmAttributes)
+                engine.setAudioAttributes(speechAttributes)
                 hindiVoice = engine.isLanguageAvailable(HINDI) >= TextToSpeech.LANG_AVAILABLE
             }
             Log.i(TAG, "On-device TTS ready=$ttsReady hindi=$hindiVoice")
@@ -91,13 +87,8 @@ class SafetyAlarm(context: Context) {
         ttsReady = false
     }
 
-    /** Alarm volume to full and repeating vibration, until [stopAlert]. */
+    /** Repeating vibration until [stopAlert]. */
     fun startAlert() {
-        if (savedAlarmVolume == null) {
-            savedAlarmVolume = audio.getStreamVolume(AudioManager.STREAM_ALARM)
-            // Throws in some Do Not Disturb setups; the alert still runs at the current volume.
-            runCatching { audio.setStreamVolume(AudioManager.STREAM_ALARM, audio.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0) }
-        }
         runCatching {
             @Suppress("DEPRECATION")
             vibrator().vibrate(VibrationEffect.createWaveform(longArrayOf(0, 700, 300), 0), alarmAttributes)
@@ -108,16 +99,12 @@ class SafetyAlarm(context: Context) {
         runCatching { siren?.stop() }
         siren?.release()
         siren = null
-        tones?.release()
-        tones = null
         runCatching { vibrator().cancel() }
-        savedAlarmVolume?.let { volume -> runCatching { audio.setStreamVolume(AudioManager.STREAM_ALARM, volume, 0) } }
-        savedAlarmVolume = null
     }
 
     /** Plays the two-tone siren for [ms]. */
-    suspend fun siren(ms: Long) {
-        val track = siren ?: buildSiren()?.also { siren = it } ?: return
+    suspend fun siren(ms: Long) = playback.withLock {
+        val track = siren ?: buildSiren()?.also { siren = it } ?: return@withLock
         runCatching {
             track.reloadStaticData()
             track.play()
@@ -129,36 +116,33 @@ class SafetyAlarm(context: Context) {
         }
     }
 
-    /** A short countdown tick. */
-    fun beep() {
-        val generator = tones ?: runCatching { ToneGenerator(AudioManager.STREAM_ALARM, 100) }.getOrNull()?.also { tones = it }
-        generator?.startTone(ToneGenerator.TONE_PROP_BEEP, 150)
-    }
-
     /**
      * Speaks [line] on the phone in [language] (Hindi falls back to English without a Hindi voice)
      * and returns when done. False if on-device TTS isn't available.
      */
-    suspend fun speak(line: SafetyLine, language: RiderLanguage): Boolean {
+    suspend fun speak(line: SafetyLine, language: RiderLanguage, duringCall: Boolean = false): Boolean = playback.withLock {
         val started = System.currentTimeMillis()
-        if (speakOnce(line, language)) return true
+        if (speakOnce(line, language, duringCall)) return@withLock true
         // Failed at once: the engine's process was killed in the background (ColorOS does this to an
         // idle engine; seen at the start of a ring on the Realme). Reconnect and try once more.
-        if (System.currentTimeMillis() - started > 1_000) return false
+        if (System.currentTimeMillis() - started > 1_000) return@withLock false
         Log.w(TAG, "On-device TTS not bound: reconnecting")
-        return reconnect() && speakOnce(line, language)
+        reconnect() && speakOnce(line, language, duringCall)
     }
 
-    private suspend fun speakOnce(line: SafetyLine, language: RiderLanguage): Boolean {
+    private suspend fun speakOnce(line: SafetyLine, language: RiderLanguage, duringCall: Boolean): Boolean {
         val engine = tts?.takeIf { ttsReady } ?: return false
-        engine.setAudioAttributes(if (line == SafetyLine.NOT_SET_UP) reminderAttributes else alarmAttributes)
+        engine.setAudioAttributes(if (duringCall) alarmAttributes else speechAttributes)
         val parts = when {
             language == RiderLanguage.English || !hindiVoice -> listOf(line.english to ENGLISH)
             language == RiderLanguage.Hindi -> listOf(line.hindi to HINDI)
             else -> listOf(line.hindi to HINDI, line.english to ENGLISH)
         }
         for ((text, locale) in parts) {
-            engine.language = locale
+            val localVoice = engine.voices.orEmpty()
+                .filter { !it.isNetworkConnectionRequired && it.locale.language == locale.language }
+                .maxByOrNull { it.quality }
+            if (localVoice == null) engine.language = locale else engine.voice = localVoice
             val done = withTimeoutOrNull(12_000) { speakAndWait(engine, text) } ?: false
             if (!done) return false
         }

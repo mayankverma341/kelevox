@@ -154,17 +154,13 @@
     <string name="settings_battery">Battery</string>
     <string name="settings_battery_ok">Battery optimisation is off for Kelevox: crash detection keeps running with the screen off.</string>
     <string name="settings_try_crash">Try the crash check</string>
-    <string name="settings_try_crash_body">Runs the real crash check from a test sensor trace: alarm, “Aap theek ho?” and a 20-second countdown. Say “main theek hoon” or tap I’M OK to stop it.</string>
+    <string name="settings_try_crash_body">Replays a sample sensor trace through crash detection. Check the alert and 20-second countdown. No emergency messages or calls are made.</string>
     <string name="settings_try_crash_needs_ride">Start a ride first: the crash check runs during a ride.</string>
     <string name="settings_try_crash_button">Try the crash check</string>
-    <string name="settings_try_crash_confirm_title">This can send a real SOS</string>
-    <string name="settings_try_crash_confirm_title_no_contacts">Start the crash check?</string>
-    <plurals name="settings_try_crash_confirm">
-        <item quantity="one">If nobody answers in 20 seconds, Kelevox sends a REAL SMS with your location to your emergency contact, and a live link if the voice is connected. Tell them it’s a test first.</item>
-        <item quantity="other">If nobody answers in 20 seconds, Kelevox sends a REAL SMS with your location to your %d emergency contacts, and a live link if the voice is connected. Tell them it’s a test first.</item>
-    </plurals>
-    <string name="settings_try_crash_confirm_no_contacts">You have no emergency contacts, so no SMS can go out: the alarm, voice check and countdown still run.</string>
-    <string name="settings_try_crash_start">Start crash check</string>
+    <string name="alert_crash_test_title">Crash test</string>
+    <string name="alert_crash_test_body">This test does not send emergency messages or make calls.</string>
+    <string name="alert_crash_test_finish">Finish test</string>
+    <string name="alert_crash_test_complete">Crash test complete</string>
     <string name="settings_about">About</string>
     <string name="settings_version">Kelevox %1$s</string>
     <string name="settings_about_body">Built for the Agora Voice AI Hackathon. Voice by Agora Conversational AI, speech by Sarvam, answers by gpt-4o-mini. Crash detection, SOS and order scan run on this phone.</string>

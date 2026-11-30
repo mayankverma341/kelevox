@@ -101,7 +101,8 @@ private fun ColumnScope.Countdown(
     onOk: () -> Unit,
     onSendNow: () -> Unit,
 ) {
-    val crash = state.trigger == SosTrigger.Crash
+    val crash = state.trigger.isCrash
+    val test = state.trigger == SosTrigger.CrashTest
     val secondsLeft = ((state.endsAtMs - now + 999) / 1000).coerceAtLeast(0)
     // The texts scroll if the font is very large; the two buttons always stay on screen.
     Column(
@@ -113,7 +114,11 @@ private fun ColumnScope.Countdown(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
             Icon(painterResource(if (crash) R.drawable.ic_car_crash else R.drawable.ic_sos), contentDescription = null, modifier = Modifier.size(32.dp))
             Text(
-                text = stringResource(if (crash) R.string.alert_crash_title else R.string.alert_manual_title),
+                text = stringResource(when {
+                    test -> R.string.alert_crash_test_title
+                    crash -> R.string.alert_crash_title
+                    else -> R.string.alert_manual_title
+                }),
                 style = MaterialTheme.typography.headlineLarge,
                 modifier = Modifier.semantics { heading() },
             )
@@ -137,7 +142,8 @@ private fun ColumnScope.Countdown(
                 },
         )
         Text(
-            text = state.problem?.let { problemText(it) } ?: stringResource(R.string.alert_countdown_body),
+            text = state.problem?.let { problemText(it) }
+                ?: stringResource(if (test) R.string.alert_crash_test_body else R.string.alert_countdown_body),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = if (state.problem != null) FontWeight.Bold else FontWeight.Normal,
         )
@@ -152,7 +158,7 @@ private fun ColumnScope.Countdown(
         modifier = Modifier.heightIn(min = 200.dp),
     )
     PillButton(
-        text = stringResource(R.string.alert_send_now),
+        text = stringResource(if (test) R.string.alert_crash_test_finish else R.string.alert_send_now),
         onClick = onSendNow,
         container = Color.Transparent,
         content = Color.White,
@@ -166,6 +172,15 @@ private fun ColumnScope.Countdown(
 @Composable
 private fun ColumnScope.SosResult(state: SafetyState.Sos, now: Long, onOk: () -> Unit, onDial: (String) -> Unit) {
     val colors = Pillion.colors
+    if (state.trigger == SosTrigger.CrashTest) {
+        Text(stringResource(R.string.alert_crash_test_complete), style = MaterialTheme.typography.displaySmall, color = colors.ink)
+        Text(stringResource(R.string.alert_crash_test_body), style = MaterialTheme.typography.bodyLarge, color = colors.inkSecondary)
+        BigButton(
+            label = stringResource(R.string.done), container = OkGreen, content = Color(0xFF17150F),
+            onClick = onOk, modifier = Modifier.heightIn(min = 100.dp),
+        )
+        return
+    }
     Column(
         Modifier
             .weight(1f)

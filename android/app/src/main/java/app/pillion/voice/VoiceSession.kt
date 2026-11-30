@@ -144,6 +144,8 @@ class VoiceSession(context: Context) {
     var keepAudioWhileRinging = false
 
     private val _micMuted = MutableStateFlow(false)
+    private var phoneCallActive = false
+    private var localAudioDepth = 0
     /** The rider muted Pillion: the mic stays captured locally but nothing is sent to the agent. */
     val micMuted: StateFlow<Boolean> = _micMuted.asStateFlow()
 
@@ -197,6 +199,7 @@ class VoiceSession(context: Context) {
         engine.loadExtensionProvider("ai_noise_suppression_extension")
         engine.enableAudio()
         engine.setDefaultAudioRoutetoSpeakerphone(true)
+        engine.adjustPlaybackSignalVolume(100)
         applyAiAudioParameters(engine, Constants.AUDIO_ROUTE_DEFAULT)
         if (keepAudioWhileRinging) {
             // Answer calls by voice (the rider allowed it): the SDK's own phone listener stops capture
@@ -209,7 +212,7 @@ class VoiceSession(context: Context) {
         // Mic and agent loudness for the orb; debug builds also time replies end to end from the
         // rider's voice activity (100 ms resolution).
         engine.enableAudioVolumeIndication(VOLUME_INTERVAL_MS, 3, true)
-        if (_micMuted.value) engine.muteLocalAudioStream(true)
+        applyAudioPause()
 
         val joined = CompletableDeferred<Unit>()
         joinResult = joined
@@ -271,7 +274,7 @@ class VoiceSession(context: Context) {
     /** Stops or resumes sending the rider's voice to Pillion; kept across a voice reconnect. */
     suspend fun setMicMuted(muted: Boolean) = withContext(Dispatchers.Main) {
         _micMuted.value = muted
-        rtcEngine?.muteLocalAudioStream(muted)
+        applyAudioPause()
         Log.i(TAG, "Mic ${if (muted) "muted" else "unmuted"} by the rider")
     }
 
@@ -280,10 +283,27 @@ class VoiceSession(context: Context) {
      * captures the rider (the call owns the mic) nor plays the agent's voice over the call.
      */
     suspend fun setPhoneCallActive(active: Boolean) = withContext(Dispatchers.Main) {
-        val engine = rtcEngine ?: return@withContext
+        phoneCallActive = active
         Log.i(TAG, "Phone call ${if (active) "started: pausing" else "ended: resuming"} Pillion audio")
-        engine.enableLocalAudio(!active)
-        engine.muteAllRemoteAudioStreams(active)
+        rtcEngine?.enableLocalAudio(!active)
+        applyAudioPause()
+    }
+
+    suspend fun playLocalAudio(block: suspend () -> Unit) = withContext(Dispatchers.Main.immediate) {
+        localAudioDepth++
+        applyAudioPause()
+        try {
+            block()
+        } finally {
+            localAudioDepth--
+            applyAudioPause()
+        }
+    }
+
+    private fun applyAudioPause() {
+        val paused = phoneCallActive || localAudioDepth > 0
+        rtcEngine?.muteAllRemoteAudioStreams(paused)
+        rtcEngine?.muteLocalAudioStream(paused || _micMuted.value)
     }
 
     /** A new ride: empties the transcript. */
@@ -376,7 +396,6 @@ class VoiceSession(context: Context) {
         override fun onAudioRouteChanged(routing: Int) {
             rtcEngine?.let { engine ->
                 applyAiAudioParameters(engine, routing)
-                engine.adjustPlaybackSignalVolume(if (routing == Constants.AUDIO_ROUTE_SPEAKERPHONE) 108 else 100)
             }
         }
 

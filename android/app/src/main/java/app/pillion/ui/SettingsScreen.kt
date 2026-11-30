@@ -19,7 +19,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -35,7 +34,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -282,17 +280,13 @@ private fun DemoOrderNumber() {
 }
 
 /**
- * The real crash check from a synthetic trace, for riders and judges who won't crash to try it:
- * the ride's detector, alarm, "Aap theek ho?" and countdown, and a REAL SOS if nobody answers,
- * so it asks first. Needs a running ride (the detector runs only then); back to the ride on start.
+ * Exercises the detector and alert countdown on a synthetic trace, without contacting anyone.
  */
 @Composable
 private fun TryCrashCheck(onStarted: () -> Unit) {
     val context = LocalContext.current
     val safety = context.pillion.safety
-    val contacts by context.pillion.contacts.contacts.collectAsStateWithLifecycle()
     val safetyState by safety.state.collectAsStateWithLifecycle()
-    var confirming by remember { mutableStateOf(false) }
     var needsRide by remember { mutableStateOf(false) }
     val colors = Pillion.colors
     PillionCard {
@@ -301,39 +295,12 @@ private fun TryCrashCheck(onStarted: () -> Unit) {
         PillButton(
             stringResource(R.string.settings_try_crash_button),
             onClick = {
-                needsRide = !safety.rideActive
-                if (!needsRide) confirming = true
+                if (safety.simulateCrash()) onStarted() else needsRide = true
             },
             enabled = safetyState == SafetyState.Idle,
             container = colors.surfaceHigh,
             content = colors.ink,
             minHeight = 48.dp,
-        )
-    }
-    if (confirming) {
-        AlertDialog(
-            onDismissRequest = { confirming = false },
-            title = {
-                Text(stringResource(if (contacts.isEmpty()) R.string.settings_try_crash_confirm_title_no_contacts else R.string.settings_try_crash_confirm_title))
-            },
-            text = {
-                Text(
-                    if (contacts.isEmpty()) {
-                        stringResource(R.string.settings_try_crash_confirm_no_contacts)
-                    } else {
-                        pluralStringResource(R.plurals.settings_try_crash_confirm, contacts.size, contacts.size)
-                    }
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirming = false
-                    if (safety.simulateCrash()) onStarted() else needsRide = true
-                }) { Text(stringResource(R.string.settings_try_crash_start), color = colors.danger) }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirming = false }) { Text(stringResource(R.string.cancel)) }
-            },
         )
     }
 }

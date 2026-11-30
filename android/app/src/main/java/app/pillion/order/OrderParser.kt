@@ -430,21 +430,34 @@ object OrderParser {
         "number", "contact", "customer", "restaurant", "store", "shop", "address", "name", "status", "ready", "preparing",
         "trip", "back", "next", "home", "menu", "settings", "profile", "rating", "tip", "collect", "qty", "eta", "mark",
         "go", "ok", "done", "sms", "whatsapp", "new", "pending", "active", "completed", "location", "hindi", "english",
+        "apartment", "apartments", "house",
     )
 
     private fun findName(rows: List<Row>): Field? {
-        for (row in rows) {
+        val nameRows = rows.filter { row ->
+            val match = row.label ?: return@filter false
+            match.kind == Kind.Name || (match.kind == Kind.Heading && match.section == Section.Customer)
+        }.sortedBy { row ->
+            val match = checkNotNull(row.label)
+            // A bare "Customer" can label a map pin above the actual details card.
+            when {
+                match.label.words == listOf(norm("customer")) -> 2
+                match.kind == Kind.Heading -> 1
+                else -> 0
+            }
+        }
+        for (row in nameRows) {
             val match = row.label ?: continue
-            if (match.kind != Kind.Name && !(match.kind == Kind.Heading && match.section == Section.Customer)) continue
             val confidence = when {
                 match.section == Section.Customer || row.section == Section.Customer -> Confidence.High
                 row.section == null -> Confidence.Medium
                 else -> continue // a generic "Name" in the restaurant or bill block
             }
-            val value = match.value.ifEmpty {
-                rows.getOrNull(row.index + 1)?.takeIf { it.label == null }?.text.orEmpty()
+            val candidates = if (match.value.isNotEmpty()) listOf(match.value) else {
+                val next = rows.getOrNull(row.index + 1)?.takeIf { it.label == null }
+                next?.cells.orEmpty() + listOfNotNull(next?.text)
             }
-            cleanName(value)?.let { return Field(it, confidence) }
+            candidates.firstNotNullOfOrNull(::cleanName)?.let { return Field(it, confidence) }
         }
         // A Drop / Customer heading followed by an unlabelled name, before the address.
         for (row in rows) {
@@ -463,6 +476,7 @@ object OrderParser {
     /** A person's name: 1–4 words of letters, not an app's button or heading. Trailing "★4.8", "Call" dropped. */
     private fun cleanName(raw: String): String? {
         val words = raw.replace('।', ' ').split(Regex("""\s+""")).filter { it.isNotBlank() }.toMutableList()
+        if (words.map(::norm) == listOf("you", "are", "here").map(::norm)) return null
         while (words.isNotEmpty() && (words.last().none { it.isLetter() } || norm(words.last()) in UI_WORDS)) words.removeAt(words.lastIndex)
         if (words.isEmpty() || words.size > 4) return null
         if (words.any { !NAME_WORD.matches(it) || norm(it) in UI_WORDS }) return null
