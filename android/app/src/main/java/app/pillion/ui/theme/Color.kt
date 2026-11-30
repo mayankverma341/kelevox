@@ -70,28 +70,28 @@ data class BackgroundLayers(val top: Color, val bottom: Color, val spots: List<S
 }
 
 /** The mic button's gradient (135°) and SOS button's radial red, the same in both themes. */
-val MicGradientStart = Color(0xFF8B5CF6)
-val MicGradientEnd = Color(0xFFEC4899)
-/** Mic ring while listening: `0 0 0 (4 + level × 14)px rgba(236,72,153,.22)`. */
-val MicRing = Color(0x38EC4899)
+val MicGradientStart = Color(0xFF1B44CF)
+val MicGradientEnd = Color(0xFF4C74FF)
+/** Mic ring while listening: `0 0 0 (4 + level × 14)px rgba(36,85,245,.22)`. */
+val MicRing = Color(0x382455F5)
 val SosCenter = Color(0xFFFF6B5E)
 val SosMid = Color(0xFFD92D20)
 val SosEdge = Color(0xFFA8160C)
 val SosShadow = CssShadow(Color(0x59FF3C28), y = 10f, blur = 28f)
-private val DarkCanvas = Color(0xFF100E17)
+private val DarkCanvas = Color(0xFF0C101B)
 
 val LightColors = PillionColors(
     isDark = false,
-    background = Color(0xFFF6F5F9),
+    background = Color(0xFFF4F6FC),
     surface = Color(0xFFFFFFFF),
-    surfaceHigh = Color(0xFFEAE6F1),
-    hairline = Color(0xFFE2DDEA),
-    ink = Color(0xFF1A1A24),
-    inkSecondary = Color(0xFF5E5B6B),
-    accent = Color(0xFF7141D1),
+    surfaceHigh = Color(0xFFE7ECF8),
+    hairline = Color(0xFFDBE2F2),
+    ink = Color(0xFF11182B),
+    inkSecondary = Color(0xFF4B5773),
+    accent = Color(0xFF2455F5),
     onAccent = Color(0xFFFFFFFF),
     alert = SosMid,
-    chartBar = Color(0xFF8E8A9A),
+    chartBar = Color(0xFF8390AD),
     success = Color(0xFF17735C),
     danger = Color(0xFFB42318),
     caution = Color(0xFF8A5300),
@@ -99,26 +99,26 @@ val LightColors = PillionColors(
     glassFill = Color(0x9EFFFFFF),
     glassBorder = Color(0xF2FFFFFF),
     glassShadows = listOf(
-        CssShadow(Color(0x0F281E50), y = 1f, blur = 2f),
-        CssShadow(Color(0x1A3C2878), y = 10f, blur = 30f),
+        CssShadow(Color(0x0F142044), y = 1f, blur = 2f),
+        CssShadow(Color(0x1A1E3370), y = 10f, blur = 30f),
     ),
-    chipFill = Color(0x1A7C3AED),
-    chipIcon = Color(0xFF6D28D9),
-    micShadow = CssShadow(Color(0x598B5CF6), y = 10f, blur = 26f),
-    orbGlow = Color(0x338B5CF6),
+    chipFill = Color(0x1A2455F5),
+    chipIcon = Color(0xFF2455F5),
+    micShadow = CssShadow(Color(0x592455F5), y = 10f, blur = 26f),
+    orbGlow = Color(0x332455F5),
     dotIdle = Color(0xFF8E8E93),
-    dotListening = Color(0xFFDB2777),
-    dotListeningGlow = Color(0xE6EC4899),
-    dotThinking = Color(0xFFA78BFA),
-    dotThinkingGlow = Color(0xE6A78BFA),
-    dotSpeaking = Color(0xFF1A1A24),
-    dotSpeakingGlow = CssShadow(Color(0x591A1A24), y = 0f, blur = 8f),
+    dotListening = Color(0xFF2455F5),
+    dotListeningGlow = Color(0xE63B6CF8),
+    dotThinking = Color(0xFF8BA6FF),
+    dotThinkingGlow = Color(0xE68BA6FF),
+    dotSpeaking = Color(0xFF11182B),
+    dotSpeakingGlow = CssShadow(Color(0x5911182B), y = 0f, blur = 8f),
     backgroundLayers = BackgroundLayers(
-        top = Color(0xFFF5F3F8),
-        bottom = Color(0xFFECE8F2),
+        top = Color(0xFFF4F6FC),
+        bottom = Color(0xFFE9EEF9),
         spots = listOf(
             BackgroundLayers.Spot(Color(0xFFFFFFFF), cx = 0.20f, cy = 0.15f, rx = 0.90f, ry = 0.55f, stop = 0.60f),
-            BackgroundLayers.Spot(Color(0xFFE4DEF3), cx = 0.90f, cy = 0.95f, rx = 0.80f, ry = 0.50f, stop = 0.70f),
+            BackgroundLayers.Spot(Color(0xFFDCE5FB), cx = 0.90f, cy = 0.95f, rx = 0.80f, ry = 0.50f, stop = 0.70f),
         ),
     ),
 )
@@ -126,31 +126,31 @@ val LightColors = PillionColors(
 val DarkColors = PillionColors(
     isDark = true,
     background = DarkCanvas,
-    surface = Color(0xFF1B1826),
-    surfaceHigh = Color(0xFF262235),
-    hairline = Color(0xFF312C42),
-    ink = Color(0xFFF6F4FA),
-    inkSecondary = Color(0xFFA9A4B8),
-    accent = Color(0xFFA78BFA),
-    onAccent = DarkCanvas,
+    surface = Color(0xFF131A2D),
+    surfaceHigh = Color(0xFF1A243D),
+    hairline = Color(0xFF273556),
+    ink = Color(0xFFF4F7FF),
+    inkSecondary = Color(0xFF9AA7C4),
+    accent = Color(0xFF8BA6FF),
+    onAccent = Color(0xFF0E1320),
     alert = SosMid,
-    chartBar = Color(0xFF777086),
+    chartBar = Color(0xFF6B7B9E),
     success = Color(0xFF5FD4B4),
     danger = Color(0xFFFF8A7F),
     caution = Color(0xFFFFC94D),
     alertScreen = Color(0xFFB3140F),
-    glassFill = Color(0xB31B1826),
-    glassBorder = Color(0xFF312C42),
+    glassFill = Color(0xB3131A2D),
+    glassBorder = Color(0xFF273556),
     glassShadows = emptyList(),
     chipFill = Color(0x0DFFFFFF),
-    chipIcon = Color(0xFFF59E0B),
-    micShadow = CssShadow(Color(0x598B5CF6), y = 10f, blur = 28f),
-    orbGlow = Color(0x38A78BFA),
+    chipIcon = Color(0xFF8BA6FF),
+    micShadow = CssShadow(Color(0x592455F5), y = 10f, blur = 28f),
+    orbGlow = Color(0x388BA6FF),
     dotIdle = Color(0xFF8E8E93),
-    dotListening = Color(0xFFEC4899),
-    dotListeningGlow = Color(0xE6EC4899),
-    dotThinking = Color(0xFFA78BFA),
-    dotThinkingGlow = Color(0xE6A78BFA),
+    dotListening = Color(0xFF5B8DEF),
+    dotListeningGlow = Color(0xE65B8DEF),
+    dotThinking = Color(0xFF8BA6FF),
+    dotThinkingGlow = Color(0xE68BA6FF),
     dotSpeaking = Color(0xFFFFFFFF),
     dotSpeakingGlow = CssShadow(Color(0xE6FFFFFF), y = 0f, blur = 10f),
     backgroundLayers = BackgroundLayers(top = DarkCanvas, bottom = DarkCanvas, spots = emptyList()),

@@ -2,14 +2,14 @@
 version: alpha
 name: Kelevox
 colors:
-  graphite: "#100e17"
-  darkPanel: "#1b1826"
-  darkControl: "#262235"
-  darkEdge: "#312c42"
-  porcelain: "#f6f5f9"
-  ink: "#15131c"
-  violet: "#8b5cf6"
-  plum: "#c24db4"
+  midnight: "#0c101b"
+  darkPanel: "#131a2d"
+  darkControl: "#1a243d"
+  darkEdge: "#273556"
+  porcelain: "#f4f6fc"
+  ink: "#11182b"
+  cobalt: "#2455f5"
+  periwinkle: "#8ba6ff"
   alert: "#d92d20"
 typography:
   interface:
@@ -31,7 +31,7 @@ Kelevox is a rider tool. The Android Compose screens inherit the owner's Pillion
 
 ## Colors
 
-`Color.kt` supplies Android's charcoal-violet canvas, elevated cards and action colors. `Home.kt` uses those roles for Home, and `web/src/styles.css` maps the same canvas, panel, control and edge colors. The brand violet stays distinct from the contrast-adjusted Android action color. Reserve red for safety actions and signals.
+`Color.kt` supplies Android's midnight-navy dark canvas, cool porcelain light surfaces, elevated cards, and cobalt/periwinkle action colors. `Home.kt` uses those roles for Home, and `web/src/styles.css` maps the same canvas, panel, control, and edge colors. Light theme pairs `#f4f6fc` surfaces with `#2455f5` brand cobalt, while dark theme pairs `#0c101b` surfaces with `#8ba6ff` periwinkle highlights. Reserve red for safety actions and signals.
 
 ## Typography
 

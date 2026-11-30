@@ -506,21 +506,21 @@ void main() {
   float ndv = max(dot(N, V), 0.0);
   float fres = pow(1.0 - ndv, 2.2);
   vec3 R = reflect(-V, N);
-  vec3 core = vec3(0.24, 0.23, 0.52);
-  vec3 rim = vec3(0.86, 0.84, 1.00);
+  vec3 core = vec3(0.08, 0.13, 0.27);
+  vec3 rim = vec3(0.55, 0.65, 1.00);
   vec3 col = mix(core, rim, clamp(fres * 1.2 + r0 * 0.10 + 0.10, 0.0, 1.0));
   float sky = smoothstep(-0.1, 0.9, R.y);
   float band = smoothstep(0.55, 0.95, sin(R.x * 3.0 + R.y * 2.0) * 0.5 + 0.5);
-  col += vec3(0.75, 0.74, 0.95) * sky * 0.35 + vec3(1.0) * band * 0.18;
+  col += vec3(0.35, 0.55, 0.98) * sky * 0.35 + vec3(0.85, 0.92, 1.0) * band * 0.18;
   float film = fres * 1.6 + r0 * 0.35 + dot(N, vec3(0.3, 0.6, 0.2)) * 0.8 + uTime * 0.03;
   vec3 irid = 0.5 + 0.5 * cos(6.28318 * (film + vec3(0.0, 0.33, 0.67)));
   float streak = smoothstep(0.35, 0.95, r0) * 0.6 + fres * 0.5;
-  col = mix(col, irid * vec3(1.0, 0.92, 1.05), clamp(streak * (0.42 + uAmp * 0.25), 0.0, 0.62));
+  col = mix(col, irid * vec3(0.86, 0.94, 1.05), clamp(streak * (0.42 + uAmp * 0.25), 0.0, 0.62));
   vec3 L1 = normalize(vec3(-0.5, 0.7, 0.6));
   vec3 L2 = normalize(vec3(0.6, -0.2, 0.7));
   float spec = pow(max(dot(R, L1), 0.0), 70.0) * 1.3 + pow(max(dot(R, L2), 0.0), 18.0) * 0.28;
   col += vec3(spec);
-  col += vec3(0.9, 0.9, 1.0) * pow(fres, 3.0) * 0.35;
+  col += vec3(0.82, 0.88, 1.0) * pow(fres, 3.0) * 0.35;
   gl_FragColor = vec4(min(col, vec3(1.0)), 0.96);
 }
 """
