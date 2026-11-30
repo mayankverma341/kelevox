@@ -5,7 +5,7 @@ RUN npm ci
 COPY design/ /app/design/
 COPY scripts/ /app/scripts/
 COPY web/ .
-RUN npm run build
+RUN node ../scripts/sync-tokens.mjs --check --web && ./node_modules/.bin/tsc --noEmit && ./node_modules/.bin/vite build --configLoader native
 
 FROM node:22-alpine
 ENV HOST=0.0.0.0 PORT=3000 NODE_ENV=production

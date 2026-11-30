@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const tokens = JSON.parse(readFileSync(resolve(root, 'design/tokens.json'), 'utf8'));
 const checkOnly = process.argv.includes('--check');
+const webOnly = process.argv.includes('--web');
 
 function composeColor(hex) {
   return `Color(0xFF${hex.slice(1).toUpperCase()})`;
@@ -131,9 +132,9 @@ object DesignTokens {
 }
 
 const targets = [
-  { path: resolve(root, 'web/src/tokens.css'), content: buildCss() },
-  { path: resolve(root, 'android/app/src/main/java/app/pillion/ui/theme/DesignTokens.kt'), content: buildKotlin() },
-];
+  { path: resolve(root, 'web/src/tokens.css'), content: buildCss(), scope: 'web' },
+  { path: resolve(root, 'android/app/src/main/java/app/pillion/ui/theme/DesignTokens.kt'), content: buildKotlin(), scope: 'android' },
+].filter((target) => !webOnly || target.scope === 'web');
 
 const norm = (s) => s.replace(/\r\n/g, '\n');
 let stale = false;
