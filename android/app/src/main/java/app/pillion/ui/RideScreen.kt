@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
+import app.pillion.data.DropLocation
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.widget.Toast
@@ -244,9 +245,10 @@ fun RideRoute(
         }
     }
     val openMaps: () -> Unit = {
+        val point = order.drop as? DropLocation.Found
         val uri = Uri.parse("https://www.google.com/maps/dir/").buildUpon()
             .appendQueryParameter("api", "1")
-            .appendQueryParameter("destination", order.dropAddress)
+            .appendQueryParameter("destination", point?.let { "${it.lat},${it.lng}" } ?: order.dropAddress)
             .appendQueryParameter("travelmode", "two-wheeler")
             .appendQueryParameter("dir_action", "navigate")
             .build()

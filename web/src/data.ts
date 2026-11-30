@@ -6,6 +6,9 @@ export type Order = {
   payout: number;
   sample?: boolean;
   point?: Point;
+  approximate?: boolean;
+  dropLabel?: string;
+  customerPhone?: string;
 };
 
 export type Point = { lat: number; lng: number };
@@ -134,7 +137,16 @@ export async function jsonApi<T>(path: string, body?: unknown, token?: string): 
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
     body: JSON.stringify(body),
   });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.message || result.error || 'Request failed.');
+  const result = await response.json().catch(() => null);
+  if (!response.ok || result == null) throw new Error(result?.message || result?.error || 'Kelevox server returned HTTP ' + response.status + '.');
   return result as T;
+}
+
+export function whatsappLink(phone: string | undefined, message: string) {
+  if (!phone || !/^\+?[\d\s().-]+$/u.test(phone)) return undefined;
+  let digits = phone.replace(/\D/gu, '');
+  if (/^[6-9]\d{9}$/u.test(digits)) digits = '91' + digits;
+  else if (!phone.startsWith('+') && !/^91[6-9]\d{9}$/u.test(digits)) return undefined;
+  if (!/^[1-9]\d{7,14}$/u.test(digits)) return undefined;
+  return 'https://wa.me/' + digits + '?text=' + encodeURIComponent(message);
 }

@@ -159,6 +159,7 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
                 "navigation_no_route" -> "Google couldn’t find a motorcycle route to this drop. Try a closer delivery."
                 "navigation_address_is_approximate" -> "Add a more precise drop address for directions."
                 "navigation_address_not_found" -> "Check the delivery address and try again."
+                "navigation_lookup_unavailable" -> "Couldn’t check the drop with the maps service. Retry or open Google Maps."
                 else -> "Directions could not start. Try again."
             }
         }

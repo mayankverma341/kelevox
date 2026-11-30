@@ -6,7 +6,7 @@ import {
   Send, Settings, ShieldCheck, Siren, Sun, Trash2, Wallet, X,
 } from 'lucide-react';
 import {
-  demoOrders, earningSummary, initialTrips, jsonApi, languages, locate, metresBetween, money, prompts,
+  demoOrders, earningSummary, jsonApi, languages, locate, metresBetween, money, prompts, whatsappLink,
   readStorage, sampleRoute, writeStorage, type Capabilities, type Language, type Order, type Point,
   type Route, type Trip,
 } from './data';
@@ -16,11 +16,12 @@ import './styles.css';
 
 type Tab = 'Ride' | 'Earnings' | 'Safety';
 type Line = { speaker: 'rider' | 'copilot' | 'activity'; text: string; subtitle?: string };
-type Draft = { recipient: string; text: string };
+type Draft = { recipient: string; text: string; orderRef?: string; kind?: 'sms' | 'whatsapp'; approved?: boolean };
 type ActiveRoute = { order: Order; route: Route; step: number };
 
 const featureRows = [
   { title: 'Customer calls', detail: 'Place, answer, or decline calls by voice.', Icon: Phone },
+  { title: 'Customer SMS', detail: 'Send an approved text using your phone’s SIM.', Icon: Send },
   { title: 'Crash detection', detail: 'Checks whether you’re okay after a suspected fall.', Icon: ShieldCheck },
   { title: 'Offline SOS', detail: 'Texts your location over your phone’s SIM.', Icon: Siren },
   { title: 'Live Guardian', detail: 'Share live location and audio with your emergency contact.', Icon: Radio },
@@ -38,11 +39,11 @@ function remaining(route: Route, step: number) {
 function App() {
   const [tab, setTab] = useState<Tab>('Ride');
   const [theme, setTheme] = useState<'light' | 'dark'>(() => readStorage('theme', 'dark'));
-  const [language, setLanguage] = useState<Language>(() => readStorage('language', 'hinglish'));
+  const [language, setLanguage] = useState<Language>(() => readStorage('language', 'en-IN'));
   const [captions, setCaptions] = useState(() => readStorage('captions', true));
-  const [orders, setOrders] = useState<Order[]>(() => readStorage('orders', demoOrders));
-  const [selected, setSelected] = useState(() => readStorage('selected', demoOrders[0].id));
-  const [trips, setTrips] = useState<Trip[]>(() => readStorage('trips', initialTrips()));
+  const [orders, setOrders] = useState<Order[]>(() => readStorage('orders', []));
+  const [selected, setSelected] = useState(() => readStorage('selected', ''));
+  const [trips, setTrips] = useState<Trip[]>(() => readStorage('trips', []));
   const [capabilities, setCapabilities] = useState<Capabilities>(defaultCapabilities);
   const [sessionMode, setSessionMode] = useState<'idle' | 'preview' | 'live' | 'connecting'>('idle');
   const [status, setStatus] = useState('Ready');
@@ -60,9 +61,12 @@ function App() {
   const launchStarted = useRef(0);
   const breakReminder = useRef(false);
   const session = useRef<VoiceSession>(undefined);
+  const connecting = useRef(false);
   const voiceHost = useRef<HTMLDialogElement>(null);
   const imagePicker = useRef<HTMLInputElement>(null);
   const currentOrder = orders.find(order => order.id === selected) ?? orders[0];
+  const draftLink = draft?.kind === 'whatsapp' && draft.orderRef === currentOrder?.id && !currentOrder?.sample
+    ? whatsappLink(currentOrder?.customerPhone, draft.text) : undefined;
   const summary = earningSummary(trips);
   const context = useRef({ currentOrder, orders, summary, captions, activeRoute });
   context.current = { currentOrder, orders, summary, captions, activeRoute };
@@ -92,8 +96,8 @@ function App() {
     breakReminder.current = true;
     const reminder = 'You’ve been riding for two hours. Take a break when you can.';
     setNotice(reminder);
-    speakPreview(reminder, 'en-IN');
-  }, [active, elapsed]);
+    if (sessionMode === 'preview') speakPreview(reminder, language);
+  }, [active, elapsed, sessionMode, language]);
   useEffect(() => {
     const stopOnPageExit = () => { void session.current?.stop(); };
     window.addEventListener('pagehide', stopOnPageExit);
@@ -108,8 +112,13 @@ function App() {
   };
 
   function respond(text: string, spoken = text) {
-    addLine('copilot', text);
-    speakPreview(spoken, language);
+    addLine(sessionMode === 'preview' ? 'copilot' : 'activity', text);
+    if (sessionMode === 'preview') speakPreview(spoken, language);
+  }
+
+  function announceRoute(text: string) {
+    respond(text);
+    if (sessionMode === 'live') void session.current?.say(text).catch(() => setNotice('Voice guidance is unavailable. Follow the directions on screen when parked.'));
   }
 
   function addSubtitle(text: string, english: string) {
@@ -118,10 +127,12 @@ function App() {
 
   async function routeFor(order: Order, point?: Point) {
     if (order.sample) return sampleRoute(order);
-    if (!capabilities.maps) throw new Error('Live maps need a configured provider.');
-    return jsonApi<Route>('/web/route', {
-      origin: point ?? await locate(), destination: order.point ?? order.address, area: order.area,
-    });
+    const origin = point ?? await locate();
+    const drop = order.point ?? await lookupDrop(order, origin);
+    if (!drop) throw new Error('The delivery address could not be located. Add a street, landmark or PIN code.');
+    const route = await jsonApi<Route>('/web/route', { origin, destination: drop });
+    return order.approximate || (order.point == null && 'approximate' in drop && drop.approximate)
+      ? { ...route, approximate: true } : route;
   }
 
   useEffect(() => {
@@ -140,13 +151,12 @@ function App() {
         advanced = true;
         const following = route.steps[activeRoute.step + 1];
         setActiveRoute(current => current?.route === route ? { ...current, step: current.step + 1 } : current);
-        respond(following?.text ?? 'You’re at the drop.');
+        announceRoute(following?.text ?? (route.approximate ? 'You’re at the approximate drop.' : 'You’re at the drop.'));
       } else if (closest < 160 && distance > closest + 120 && Date.now() - pendingReroute.current > 25_000) {
         pendingReroute.current = Date.now();
         void routeFor(order, point).then(newRoute => {
-          if (newRoute.approximate) throw new Error('The drop address is only approximate.');
           setActiveRoute(current => current?.route === route ? { order, route: newRoute, step: 0 } : current);
-          if (!advanced) respond('Route updated. ' + (newRoute.steps[0]?.text ?? 'Follow the updated route.'));
+          if (!advanced) announceRoute('Route updated. ' + (newRoute.steps[0]?.text ?? 'Follow the updated route.'));
         }).catch(() => setNotice('The route could not be updated.'));
       }
     }, () => setNotice('Location is unavailable. Guidance is paused.'), { enableHighAccuracy: true, maximumAge: 5000 });
@@ -154,24 +164,19 @@ function App() {
       advanced = true;
       navigator.geolocation.clearWatch(tracking);
     };
-  }, [activeRoute, language, capabilities.maps]);
+  }, [activeRoute, language, capabilities.maps, sessionMode]);
 
   async function runCommand(value: string) {
     const phrase = value.trim();
     if (!phrase) return;
-    if (!active && sessionMode !== 'connecting') {
-      launchStarted.current = Date.now();
-      breakReminder.current = false;
-      setSessionMode('preview');
-    }
     addLine('rider', phrase);
     setTyped('');
     setBusy(true);
     const words = phrase.toLowerCase();
     try {
       if (/^(yes|haan|han|हाँ|हां|हो|ಹೌದು)[.! ]*$/iu.test(words) && draft) {
-        setDraft(undefined);
-        respond('Draft approved. Sending is available in the Android app.');
+        setDraft({ ...draft, approved: true });
+        respond(draft.kind === 'whatsapp' ? 'Draft approved. Open WhatsApp to send it.' : 'Draft approved. Copy it, or use Android to send SMS.');
       } else if (/cancel|रद्द|ಬೇಡ/i.test(words) && draft) {
         setDraft(undefined);
         respond('Draft cancelled.');
@@ -182,8 +187,8 @@ function App() {
         } else {
           const start = draft.text.toLowerCase().indexOf(edit[1].toLowerCase());
           const text = draft.text.slice(0, start) + edit[2] + draft.text.slice(start + edit[1].length);
-          setDraft({ ...draft, text });
-          respond('SMS to ' + draft.recipient + '. “' + text + '” Approve this draft?');
+          setDraft({ ...draft, text, approved: false });
+          respond((draft.kind === 'whatsapp' ? 'WhatsApp' : 'SMS') + ' to ' + draft.recipient + '. “' + text + '” Approve this draft?');
         }
       } else if (/stop (navigation|directions)|navigation band|नेविगेशन बंद/i.test(words)) {
         setActiveRoute(undefined);
@@ -209,19 +214,24 @@ function App() {
           'mr-IN': 'आजची कमाई ' + amount + ' रुपये.',
         };
         respond((local[language] ?? 'Today you have ' + money(amount) + ' across ' + summary.today.trips + ' rides.') + (summary.today.sample ? ' Includes sample trips.' : ''));
-      } else if (/sms|text|message|bhejo|भेजो|मेसेज|संदेश|ಸಂದೇಶ/i.test(words)) {
+      } else if (/sms|text|message|whatsapp|bhejo|भेजो|मेसेज|संदेश|ಸಂದೇಶ/i.test(words)) {
         if (!currentOrder) return respond('Add a delivery before drafting a message.');
         const text = phrase.match(/(?:that|ki|कि|saying|बोलो)\s+(.+)/iu)?.[1] ?? phrase.match(/[:“"]\s*(.+?)["”]?$/)?.[1];
         if (!text) return respond('Tell me what the message should say.');
-        setDraft({ recipient: currentOrder.name, text });
-        respond('SMS to ' + currentOrder.name + '. “' + text + '” Approve this draft?');
+        const kind = /whatsapp/i.test(words) ? 'whatsapp' : 'sms';
+        setDraft({ recipient: currentOrder.name, text, orderRef: currentOrder.id, kind });
+        respond((kind === 'whatsapp' ? 'WhatsApp' : 'SMS') + ' to ' + currentOrder.name + '. “' + text + '” Approve this draft?');
       } else if (/navigate|directions|turn.by.turn|navigation|रास्ता|ದಾರಿ|मार्ग/i.test(words)) {
         if (!currentOrder) return respond('Add a delivery to get directions.');
         const route = await routeFor(currentOrder);
-        if (route.approximate) return respond('I found the area. Add a more precise drop address for turn-by-turn directions.');
         setActiveRoute({ order: currentOrder, route, step: 0 });
-        respond((route.sample ? 'Sample route. ' : '') + (route.steps[0]?.text ?? 'The route is ready.'));
-      } else if (/next|drop|eta|how far|kitna|दूर|ದೂರ|दूर|how long|time/i.test(words)) {
+        announceRoute((route.sample ? 'Sample route. ' : route.approximate ? 'Directions to the approximate drop. ' : '') + (route.steps[0]?.text ?? 'The route is ready.'));
+      } else if (/^(?:where(?:'s| is) (?:my |the )?)?(?:next (?:stop|drop)|नेक्स्ट (?:स्टॉप|टॉप|ड्रॉप)(?: कहां पर है)?)[?. ]*$/iu.test(words)) {
+        if (!currentOrder) return respond('Add a delivery to check the next stop.');
+        respond('Your next drop is ' + (currentOrder.area || currentOrder.address) + '.');
+      } else if (/^(?:what(?:'s| is) the (?:current )?time|what time is it|current time|समय क्या है|कितने बजे हैं)[?. ]*$/iu.test(words)) {
+        respond(new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' }) + ' India Standard Time.');
+      } else if (/next|drop|eta|how far|kitna|दूर|ದೂರ|नेक्स्ट|स्टॉप|ड्रॉप|टॉप|ऐस्टीमेटेड|डिलीवरी|how long|time/i.test(words)) {
         if (!currentOrder) return respond('Add a delivery to get an ETA.');
         const current = activeRoute?.order.id === currentOrder.id ? activeRoute : undefined;
         const route = current?.route ?? await routeFor(currentOrder);
@@ -258,19 +268,30 @@ function App() {
 
   async function handleLiveDevice({ action, args }: { action: string; args?: Record<string, string> }) {
     const data = context.current;
-    if (action === 'location') return locate();
+    if (action === 'location') {
+      try { return await locate(); } catch { throw new Error('location_unavailable'); }
+    }
     if (action === 'earnings') return data.summary;
     if (action === 'deliveries') return {
       count: data.orders.length,
-      stops: data.orders.slice(0, 5).map(order => ({ area: order.area, address: order.address })),
+      stops: (data.currentOrder
+        ? [data.currentOrder, ...data.orders.filter(order => order.id !== data.currentOrder?.id)]
+        : data.orders).slice(0, 5).map(order => ({ area: order.area, address: order.address, sample: order.sample === true })),
     };
     if (action === 'order' && data.currentOrder) {
       const order = data.currentOrder;
       return {
-        customer_name: order.name, drop_address: order.address, drop_area: order.area,
-        ...(order.sample ? { sample_route: sampleRoute(order) } : {}),
-        ...(order.point ? { drop_lat: order.point.lat, drop_lng: order.point.lng } : {}),
+        customer_name: order.name, drop_address: order.address, drop_area: order.area, order_ref: order.id,
+        ...(order.sample ? { sample_order: true, sample_route: sampleRoute(order) } : {}),
+        ...(order.point ? { drop_lat: order.point.lat, drop_lng: order.point.lng, drop_precision: order.approximate ? 'area' : 'exact', drop_label: order.dropLabel } : {}),
       };
+    }
+    if (action === 'save_delivery_point' && args?.order_ref && args.order_ref === data.currentOrder?.id) {
+      const lat = Number(args.lat);
+      const lng = Number(args.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) throw new Error('invalid_drop_point');
+      saveDrop(args.order_ref, { lat, lng, approximate: String(args.approximate) === 'true', label: args.label });
+      return { status: 'saved' };
     }
     if (action === 'navigation') {
       if (!data.currentOrder) throw new Error('no_active_order');
@@ -285,56 +306,68 @@ function App() {
       }
       const order = data.currentOrder;
       const route = await routeFor(order);
-      if (route.approximate) throw new Error('navigation_address_is_approximate');
       setActiveRoute({ order, route, step: 0 });
-      return { status: 'navigation_started', instruction: route.steps[0]?.text, minutes: Math.round(route.durationSeconds / 60) };
+      return { status: 'navigation_started', instruction: route.steps[0]?.text, minutes: Math.round(route.durationSeconds / 60), approximate: route.approximate === true };
     }
     if (action === 'show_sms_draft') {
-      if (args?.name && args.text) setDraft({ recipient: args.name, text: args.text });
+      if (args?.name && args.text) setDraft({ recipient: args.name, text: args.text,
+        orderRef: args.order_ref, kind: args.kind === 'whatsapp' ? 'whatsapp' : 'sms' });
       return { status: 'draft_visible' };
+    }
+    if (action === 'approve_sms_draft') {
+      if (!args?.order_ref || args.order_ref !== data.currentOrder?.id) throw new Error('draft_order_changed');
+      setDraft({ recipient: args.name, text: args.message, orderRef: args.order_ref,
+        kind: args.kind === 'whatsapp' ? 'whatsapp' : 'sms', approved: true });
+      return { status: 'draft_approved' };
     }
     if (action === 'clear_sms_draft') {
       setDraft(undefined);
-      return { status: 'draft_approved', android_only: true };
+      return { status: 'cancelled' };
     }
     throw new Error(action === 'order' ? 'no_active_order' : 'android_only');
   }
 
   async function startRide() {
+    if (connecting.current || sessionMode === 'live') return;
+    connecting.current = true;
     setTab('Ride');
     setLines([]);
     setNotice('');
     launchStarted.current = Date.now();
     breakReminder.current = false;
     setElapsed(0);
-    if (!capabilities.voice) {
-      setSessionMode('preview');
-      setStatus('Ready');
-      return;
-    }
     setSessionMode('connecting');
     setStatus('Connecting');
     try {
+      const available = await jsonApi<Capabilities>('/web/capabilities');
+      setCapabilities(available);
+      if (!available.voice) throw new Error('The server reports live voice is unavailable.');
       session.current = await startLiveVoice({
         line: addLine, subtitle: addSubtitle, shouldTranslate: () => context.current.captions,
         device: handleLiveDevice, status: setStatus,
+        ended: () => {
+          session.current = undefined;
+          setSessionMode('idle');
+          setStatus('Voice offline');
+          setMuted(false);
+          setDraft(undefined);
+          setNotice('The voice session ended. Tap Start ride to reconnect.');
+        },
       }, language);
       setSessionMode('live');
-    } catch {
-      setSessionMode('preview');
-      setStatus('Ready');
-      setNotice('Live voice could not connect. Browser preview is available.');
+    } catch (error) {
+      setSessionMode('idle');
+      setStatus('Voice offline');
+      const detail = error instanceof Error ? error.message : 'Connection failed.';
+      setNotice('Live voice could not connect. ' + detail + ' Tap Start ride to retry.');
+    } finally {
+      connecting.current = false;
     }
   }
 
   function endRide() {
-    if (currentOrder && (sessionMode === 'live' || currentOrder.sample)) {
-      const sample = sessionMode !== 'live' || currentOrder.sample;
-      setTrips(existing => [...existing, { endedAt: Date.now(), payout: currentOrder.payout, sample }]);
-      setNotice(sample ? 'Sample ride saved.' : 'Ride saved to earnings.');
-    } else {
-      setNotice('Preview ended.');
-    }
+    if (currentOrder?.sample) completeOrder(currentOrder);
+    else setNotice(sessionMode === 'live' ? 'Ride ended.' : 'Preview ended.');
     void session.current?.stop();
     session.current = undefined;
     setSessionMode('idle');
@@ -345,6 +378,29 @@ function App() {
     window.speechSynthesis?.cancel();
   }
 
+  function startPreview() {
+    setLines([]);
+    setSessionMode('preview');
+    setStatus('Preview');
+    setNotice('Browser preview uses your browser’s speech recognition and voice.');
+    launchStarted.current = Date.now();
+    setElapsed(0);
+  }
+
+  function saveDrop(id: string, drop: Point & { approximate?: boolean; label?: string }) {
+    setOrders(current => current.map(order => order.id === id
+      ? { ...order, point: { lat: drop.lat, lng: drop.lng }, approximate: !!drop.approximate, dropLabel: drop.label } : order));
+  }
+
+  async function lookupDrop(order: Order, near?: Point) {
+    const result = await jsonApi<Partial<Point> & { status: string; label?: string }>('/web/geocode',
+      { address: order.address, area: order.area, near });
+    if (typeof result.lat !== 'number' || typeof result.lng !== 'number') return undefined;
+    const drop = { lat: result.lat, lng: result.lng, label: result.label, approximate: result.status === 'approximate' };
+    saveDrop(order.id, drop);
+    return drop;
+  }
+
   function submitOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -353,12 +409,14 @@ function App() {
     const area = String(data.get('area') ?? '').trim();
     const payout = Number(data.get('payout') ?? 0);
     if (!name || !address || !Number.isFinite(payout) || payout < 0) return;
-    const order = { id: crypto.randomUUID(), name, address, area, payout };
+    const customerPhone = String(data.get('phone') ?? '').trim();
+    const order = { id: crypto.randomUUID(), name, address, area, payout, customerPhone };
     setOrders(current => [...current, order]);
     setSelected(order.id);
     setShowForm(false);
     setScanned(undefined);
     setNotice('Delivery added.');
+    if (capabilities.maps) void lookupDrop(order).catch(() => {});
   }
 
   function removeOrder(order: Order) {
@@ -366,6 +424,12 @@ function App() {
     if (activeRoute?.order.id === order.id) setActiveRoute(undefined);
     if (draft?.recipient === order.name) setDraft(undefined);
     setNotice('Delivery removed.');
+  }
+
+  function completeOrder(order: Order) {
+    setTrips(existing => [...existing, { endedAt: Date.now(), payout: order.payout, sample: order.sample }]);
+    removeOrder(order);
+    setNotice(order.sample ? 'Sample delivery completed.' : 'Delivery completed and saved to earnings.');
   }
 
   function moveOrder(index: number, delta: number) {
@@ -400,7 +464,7 @@ function App() {
             <h1>{tab === 'Ride' ? active ? 'Ride in progress' : 'Ready to ride?' : tab === 'Earnings' ? 'Your earnings' : 'Ride safety'}</h1>
             <p>{tab === 'Ride' ? 'Check your next drop, or start a ride to talk to Kelevox.' : tab === 'Earnings' ? 'Review what you’ve earned on your rides.' : 'See which safety features are available on your phone.'}</p>
           </div>
-          {tab === 'Ride' && <span className="mode-tag"><span className={sessionMode === 'live' ? 'live-dot' : 'sample-dot'} />{sessionMode === 'live' ? 'Voice connected' : capabilities.voice ? 'Voice available' : 'Browser preview'}</span>}
+          {tab === 'Ride' && <span className="mode-tag"><span className={sessionMode === 'live' ? 'live-dot' : 'sample-dot'} />{sessionMode === 'live' ? 'Voice connected' : sessionMode === 'preview' ? 'Browser preview' : status === 'Voice offline' ? status : capabilities.voice ? 'Voice available' : 'Voice status unknown'}</span>}
         </div>
         {tab === 'Ride' && <div className="ride-layout">
           <div className="order-column">
@@ -409,14 +473,16 @@ function App() {
               {currentOrder ? <>
                 <div className="order-main"><div className="avatar">{currentOrder.name.split(/\s+/).slice(0, 2).map(word => word[0]).join('')}</div><div><h3>{currentOrder.name}</h3><p>{currentOrder.area || 'Delivery address'}</p></div><strong className="payout">{money(currentOrder.payout)}</strong></div>
                 <div className="address"><MapPin size={19} /><span>{currentOrder.address}</span></div>
+                {currentOrder.approximate && <p className="muted">Approximate drop{currentOrder.dropLabel ? ' · ' + currentOrder.dropLabel : ''}</p>}
                 <div className="order-actions">
                   <button className="button secondary" onClick={() => void runCommand('Navigate to my next drop')} disabled={busy}><Navigation size={17} />Directions</button>
                   <button className="button secondary" onClick={() => void runCommand('How far is my next drop?')} disabled={busy}><Clock3 size={17} />Check ETA</button>
+                  <button className="button secondary" onClick={() => completeOrder(currentOrder)}><Check size={17} />Mark delivered</button>
                 </div>
               </> : <div className="empty">Add a delivery to get an ETA or directions.</div>}
             </section>
             {activeRoute && <section className="panel route-panel" aria-label="Route directions">
-              <div className="panel-title"><div className="section-icon"><Compass size={20} /></div><h2>{activeRoute.route.sample ? 'Sample directions' : 'Directions'}</h2><button className="icon-button quiet" onClick={() => setActiveRoute(undefined)} aria-label="Stop navigation"><X size={18} /></button></div>
+              <div className="panel-title"><div className="section-icon"><Compass size={20} /></div><h2>{activeRoute.route.sample ? 'Sample directions' : activeRoute.route.approximate ? 'Directions to approximate drop' : 'Directions'}</h2><button className="icon-button quiet" onClick={() => setActiveRoute(undefined)} aria-label="Stop navigation"><X size={18} /></button></div>
               <p className="route-summary">{(remaining(activeRoute.route, activeRoute.step).meters / 1000).toFixed(1)} km · {remaining(activeRoute.route, activeRoute.step).minutes} min</p>
               <ol>{activeRoute.route.steps.map((step, index) => <li className={index === activeRoute.step ? 'current-step' : ''} key={index}>{step.text}</li>)}</ol>
               {activeRoute.route.sample && <button className="button secondary" onClick={() => {
@@ -425,10 +491,14 @@ function App() {
                 respond(activeRoute.route.steps[step]?.text ?? 'You’re at the sample drop.');
               }} disabled={activeRoute.step >= activeRoute.route.steps.length}>Advance sample route</button>}
             </section>}
-            {draft && <section className="panel draft-panel" aria-label="SMS draft">
-              <div className="panel-title"><div className="section-icon"><Send size={19} /></div><h2>SMS to {draft.recipient}</h2></div>
+            {draft && <section className="panel draft-panel" aria-label="Message draft">
+              <div className="panel-title"><div className="section-icon"><Send size={19} /></div><h2>{draft.kind === 'whatsapp' ? 'WhatsApp' : 'SMS'} to {draft.recipient}</h2></div>
               <p className="draft-copy">{draft.text}</p>
-              {sessionMode === 'live'
+              {draft.approved ? <div className="order-actions">
+                {draft.kind === 'whatsapp' && (draftLink ? <a className="button secondary" href={draftLink} target="_blank" rel="noreferrer">Open WhatsApp</a> : <p className="muted">A valid number for this customer is needed to open WhatsApp.</p>)}
+                <button className="button secondary" onClick={() => void navigator.clipboard.writeText(draft.text).then(() => setNotice('Message copied.')).catch(() => setNotice('Clipboard access unavailable. Select the message to copy it.'))}>Copy message</button>
+                {draft.kind !== 'whatsapp' && <p className="muted">Direct SMS sending is available on Android.</p>}
+              </div> : sessionMode === 'live'
                 ? <p className="muted">Say yes to approve this draft or say cancel.</p>
                 : <div className="order-actions"><button className="button secondary" onClick={() => void runCommand('Yes')}><Check size={17} />Approve draft</button><button className="button quiet" onClick={() => void runCommand('Cancel')}>Cancel</button></div>}
               <p className="muted">Sending uses the Android app.</p>
@@ -438,7 +508,7 @@ function App() {
               {orders.length === 0 && <div className="empty">Your delivery queue is empty.</div>}
               <ul className="queue">
                 {orders.map((order, index) => <li key={order.id}>
-                  <button className={'queue-order ' + (currentOrder?.id === order.id ? 'selected' : '')} onClick={() => { setSelected(order.id); if (activeRoute?.order.id !== order.id) setActiveRoute(undefined); }} aria-pressed={currentOrder?.id === order.id}>
+                  <button className={'queue-order ' + (currentOrder?.id === order.id ? 'selected' : '')} onClick={() => { setSelected(order.id); if (activeRoute?.order.id !== order.id) setActiveRoute(undefined); if (draft?.orderRef !== order.id) setDraft(undefined); }} aria-pressed={currentOrder?.id === order.id}>
                     <span className="queue-index">{index + 1}</span><span><strong>{order.name}</strong><small>{order.area || order.address}</small></span><ChevronRight className="chevron" size={18} />
                   </button>
                   <div className="row-utilities">
@@ -451,12 +521,14 @@ function App() {
               {showForm ? <form className="order-form" onSubmit={submitOrder}>
                 {scanned && <p className="muted">Check the extracted details before saving.</p>}
                 <label>Customer name<input name="name" defaultValue={scanned?.name} maxLength={65} required /></label>
+                <label>Customer number<input name="phone" type="tel" autoComplete="off" defaultValue={scanned?.phone} maxLength={25} /></label>
                 <label>Drop address<input name="address" defaultValue={scanned?.address} maxLength={220} required /></label>
                 <div className="form-row"><label>Area<input name="area" defaultValue={scanned?.area} maxLength={70} /></label><label>Payout in rupees<input name="payout" defaultValue={scanned?.payout} type="number" min="0" max="999999" step="1" /></label></div>
                 <div className="order-actions"><button className="button secondary" type="submit">Save delivery</button><button className="button quiet" type="button" onClick={() => { setShowForm(false); setScanned(undefined); }}>Cancel</button></div>
               </form> : <div className="order-actions queue-actions">
                 <button className="button secondary" onClick={() => setShowForm(true)}><Plus size={17} />Add delivery</button>
                 <button className="button secondary" disabled={scanBusy} onClick={() => imagePicker.current?.click()}><ScanLine size={17} />{scanBusy ? 'Reading screenshot…' : 'Scan order'}</button>
+                {orders.length === 0 && <button className="button quiet" onClick={() => setOrders(demoOrders)}>Load sample deliveries</button>}
                 <input type="file" ref={imagePicker} hidden accept="image/png,image/jpeg,image/webp" onChange={event => {
                   const file = event.currentTarget.files?.[0];
                   event.currentTarget.value = '';
@@ -473,7 +545,7 @@ function App() {
             </section>
           </div>
           <section className="panel voice-panel" aria-labelledby="voice-title">
-            <div className="voice-heading"><div className="section-icon"><Headphones size={21} /></div><div><h2 id="voice-title">Voice copilot</h2><p>{languages[language]} · {active ? new Date(elapsed * 1000).toISOString().slice(14, 19) : 'Ready when you are'}</p></div><span className="inline-voice-mode">{sessionMode === 'live' ? 'Live' : capabilities.voice ? 'Voice ready' : 'Preview'}</span></div>
+            <div className="voice-heading"><div className="section-icon"><Headphones size={21} /></div><div><h2 id="voice-title">Voice copilot</h2><p>{languages[language]} · {active ? new Date(elapsed * 1000).toISOString().slice(14, 19) : 'Ready when you are'}</p></div><span className="inline-voice-mode">{sessionMode === 'live' ? 'Live' : sessionMode === 'preview' ? 'Preview' : status}</span></div>
             <div className="orb-stage">
               <div className="orb-orbit first" /><div className="orb-orbit second" />
               <div className={'orb ' + (status.toLowerCase() === 'listening' ? 'listening' : '')}><AudioLines size={64} strokeWidth={1.25} aria-hidden="true" /></div>
@@ -489,10 +561,13 @@ function App() {
                 } else listenOnce(language, text => void runCommand(text), setStatus);
               }}>{muted ? <MicOff size={21} /> : <Mic size={21} />}{talkLabel}</button>
               <button className="button secondary end" onClick={endRide}>End ride</button>
-            </div> : <button className="button primary launch" onClick={() => void startRide()} disabled={sessionMode === 'connecting'}><Mic size={21} />{sessionMode === 'connecting' ? 'Connecting…' : 'Start ride'}</button>}
+            </div> : <div className="ride-actions">
+              <button className="button primary launch" onClick={() => void startRide()} disabled={sessionMode === 'connecting'}><Mic size={21} />{sessionMode === 'connecting' ? 'Connecting…' : 'Start ride'}</button>
+              {sessionMode === 'idle' && <button className="button secondary" onClick={startPreview}>Browser preview</button>}
+            </div>}
             <div className="voice-divider" />
             {lines.length ? <div className="transcript" role="log" aria-label="Ride transcript">{lines.slice(-10).map((line, index) => <div className={'line ' + line.speaker} key={lines.length + '-' + index}><span>{line.speaker === 'rider' ? 'You' : line.speaker === 'activity' ? 'Ride activity' : 'Kelevox'}</span><p>{line.text}</p>{captions && line.subtitle && <small>{line.subtitle}</small>}</div>)}</div> : <div className="suggestions"><h3>Try asking</h3>{prompts[language].map(prompt => <button className="suggestion" key={prompt} onClick={() => void runCommand(prompt)} disabled={busy}><AudioLines size={18} />{prompt}<ChevronRight size={17} /></button>)}</div>}
-            {sessionMode !== 'live' && (active || lines.length > 0) && <form className="command" onSubmit={event => { event.preventDefault(); void runCommand(typed); }}>
+            {sessionMode === 'preview' && <form className="command" onSubmit={event => { event.preventDefault(); void runCommand(typed); }}>
               <input value={typed} onChange={event => setTyped(event.target.value)} placeholder="Try a preview command" aria-label="Preview command" maxLength={300} />
               <button className="icon-button" type="submit" disabled={!typed.trim() || busy} aria-label="Run command"><Send size={18} /></button>
             </form>}

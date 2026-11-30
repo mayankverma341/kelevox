@@ -355,7 +355,7 @@ fun HomeOrderCard(
                     tint = if (notFound) Pillion.colors.danger else c.metaIcon,
                     modifier = Modifier.padding(top = 1.dp).size(18.dp),
                 )
-                Text(stringResource(dropNote(order, locatingDrop)), style = HomeType.note, color = ink)
+                Text(dropNoteText(order, locatingDrop), style = HomeType.note, color = ink)
             }
         }
         // .acts.two: margin-top 4, gap 12.

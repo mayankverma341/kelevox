@@ -95,7 +95,7 @@ fun ActiveOrderCard(
             val notFound = dropNotFound(order, locatingDrop)
             OrderDetail(
                 icon = if (notFound) R.drawable.ic_error else R.drawable.ic_info,
-                text = stringResource(dropNote(order, locatingDrop)),
+                text = dropNoteText(order, locatingDrop),
                 color = if (notFound) colors.danger else colors.inkSecondary,
             )
         }
@@ -140,7 +140,20 @@ fun dropNote(order: Order, locatingDrop: Boolean): Int = when {
         is DropLocation.Found -> if (drop.approximate) R.string.order_drop_approximate else R.string.order_drop_found
         DropLocation.NotFound -> R.string.order_drop_not_found
         DropLocation.Unchecked -> R.string.order_drop_unchecked
+        is DropLocation.LookupFailed -> when (drop.code) {
+            "app_key_required" -> R.string.order_drop_auth
+            "slow_down" -> R.string.order_drop_busy
+            "unreachable" -> R.string.order_drop_unreachable
+            else -> R.string.order_drop_provider_error
+        }
     }
+}
+
+@Composable
+fun dropNoteText(order: Order, locatingDrop: Boolean): String {
+    val lookup = stringResource(dropNote(order, locatingDrop))
+    val point = order.drop as? DropLocation.Found
+    return if (!locatingDrop && point?.approximate == true && point.label.isNotBlank()) "$lookup · " + point.label else lookup
 }
 
 /** The drop couldn't be placed at all: ETA won't work for this order. */

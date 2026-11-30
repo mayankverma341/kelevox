@@ -314,7 +314,11 @@
     <string name="order_drop_approximate">Drop placed by its area only: ETA is rough</string>
     <string name="order_drop_not_found">Drop not found on the map: no ETA for this order</string>
     <string name="order_drop_no_address">No drop address: no ETA for this order</string>
-    <string name="order_drop_unchecked">Drop not checked yet (server offline): checked when you ask for ETA</string>
+    <string name="order_drop_unchecked">Drop lookup pending. Ask for ETA or tap Directions to check.</string>
+    <string name="order_drop_auth">This build could not authenticate with Kelevox for maps.</string>
+    <string name="order_drop_busy">Map lookup is busy. Try Directions or ETA again shortly.</string>
+    <string name="order_drop_unreachable">Could not reach Kelevox for the drop lookup. Directions or ETA will retry.</string>
+    <string name="order_drop_provider_error">The map lookup failed. Directions or ETA will retry.</string>
     <string name="order_scan_gallery">Screenshot</string>
     <string name="order_scan_camera">Camera</string>
     <string name="order_use_demo">Use demo order</string>

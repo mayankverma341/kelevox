@@ -47,11 +47,11 @@ class RideNavigation {
     suspend fun start(order: Order, drop: DropLocation.Found): JSONObject = withContext(Dispatchers.Main.immediate) {
         lock.withLock {
             if (!BuildConfig.NAVIGATION_CONFIGURED) throw NavigationUnavailable("navigation_key_not_set")
-            if (drop.approximate) throw NavigationUnavailable("navigation_address_is_approximate")
             val generation = ++version
             val current = navigator ?: connect().also { navigator = it }
             if (generation != version) throw NavigationUnavailable("navigation_stopped")
-            val target = Waypoint.builder().setLatLng(drop.lat, drop.lng).setTitle(order.dropAddress).build()
+            val targetName = if (drop.approximate) drop.label.ifBlank { order.dropArea.ifBlank { "Approximate drop" } } else order.dropAddress
+            val target = Waypoint.builder().setLatLng(drop.lat, drop.lng).setTitle(targetName).build()
             val options = RoutingOptions().travelMode(RoutingOptions.TravelMode.TWO_WHEELER)
             val result = withTimeoutOrNull(15_000) {
                 suspendCancellableCoroutine { done ->
@@ -76,7 +76,7 @@ class RideNavigation {
                 throw NavigationUnavailable(code)
             }
             instruction = null
-            _destination.value = order.dropAddress
+            _destination.value = if (drop.approximate) "Approximate drop · " + targetName else targetName
             val host = activity?.get()
             if (host != null) current.registerServiceForNavUpdates(host.packageName, NavigationUpdates::class.java.name, 1)
             current.setAudioGuidanceSettings(
@@ -86,7 +86,7 @@ class RideNavigation {
                     .build()
             )
             current.startGuidance()
-            routeStatus("navigation_started")
+            routeStatus("navigation_started").put("approximate", drop.approximate)
         }
     }
 

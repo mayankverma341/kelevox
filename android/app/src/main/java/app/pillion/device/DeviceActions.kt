@@ -1,8 +1,11 @@
 package app.pillion.device
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.util.Log
 import androidx.core.content.ContextCompat
 import app.pillion.data.DropLocation
@@ -50,6 +53,7 @@ class DeviceActions(
     /** The rider's latest final transcript and when it came (wall clock), if any. */
     private val lastRiderTurn: () -> Pair<String, Long>? = { null },
     private val navigate: suspend (String) -> JSONObject = { throw NavigationUnavailable("navigation_unavailable") },
+    private val updateDrop: (Order, DropLocation.Found, String) -> Unit = { _, _, _ -> },
 ) {
     private val appContext = context.applicationContext
     private val location = RiderLocation(appContext)
@@ -63,10 +67,12 @@ class DeviceActions(
                 "location" -> location()
                 "order" -> order()
                 "deliveries" -> deliveries()
+                "save_delivery_point" -> saveDeliveryPoint(request.optJSONObject("args"))
                 "navigation" -> navigate(request.optJSONObject("args")?.optString("action").orEmpty())
                 "earnings" -> withContext(Dispatchers.IO) { earnings.summary() }
                 "sms" -> sendSms(request.optJSONObject("args"))
-                "call" -> placeCall()
+                "whatsapp" -> openWhatsApp(request.optJSONObject("args"))
+                "call" -> placeCall(request.optJSONObject("args"))
                 "sos" -> startSos()
                 "call_answer" -> answerCall(request.optJSONObject("args")?.optString("action").orEmpty())
                 else -> throw DeviceActionException("unknown_action")
@@ -123,12 +129,24 @@ class DeviceActions(
             when (val drop = order.drop) {
                 is DropLocation.Found -> {
                     put("drop_lat", drop.lat).put("drop_lng", drop.lng)
-                    if (drop.approximate) put("drop_precision", "area")
+                    if (drop.approximate) put("drop_precision", "area").put("drop_label", drop.label)
                 }
-                DropLocation.NotFound -> put("drop_location", "not_found")
-                DropLocation.Unchecked -> put("drop_location", "unchecked").put("drop_area", order.dropArea)
+                DropLocation.NotFound, DropLocation.Unchecked, is DropLocation.LookupFailed ->
+                    put("drop_location", "unchecked").put("drop_area", order.dropArea)
             }
         }
+    }
+
+    private fun saveDeliveryPoint(args: JSONObject?): JSONObject {
+        val order = orders.activeOrder() ?: throw DeviceActionException("no_active_order")
+        if (args == null || args.optString("order_ref") != referenceFor(order)) throw DeviceActionException("order_changed")
+        val lat = args.optDouble("lat")
+        val lng = args.optDouble("lng")
+        if (lat !in -90.0..90.0 || lng !in -180.0..180.0) throw DeviceActionException("invalid_drop_point")
+        val label = args.optString("label").take(220)
+        val area = args.optString("area").ifBlank { order.dropArea }
+        updateDrop(order, DropLocation.Found(lat, lng, args.optBoolean("approximate"), label), area)
+        return JSONObject().put("status", "saved")
     }
 
     private suspend fun sendSms(args: JSONObject?): JSONObject {
@@ -141,6 +159,32 @@ class DeviceActions(
         val sent = sms.send(number, message, SMS_TIMEOUT_MS) { delivered -> onSmsDelivery(order.customerName, delivered) }
         if (!sent) throw DeviceActionException("sms_failed")
         return JSONObject().put("status", "sent").put("customer_name", order.customerName)
+    }
+
+    private suspend fun openWhatsApp(args: JSONObject?): JSONObject {
+        val order = orders.activeOrder() ?: throw DeviceActionException("no_active_order")
+        if (args == null || args.optString("order_ref") != referenceFor(order)) {
+            throw DeviceActionException("draft_order_changed")
+        }
+        val message = args.optString("message")
+        if (message.isBlank()) throw DeviceActionException("message_missing")
+        val phone = customerNumber(order)
+        val number = when {
+            phone.matches(Regex("[6-9][0-9]{9}")) -> "91" + phone
+            phone.matches(Regex("\\+[1-9][0-9]{7,14}")) -> phone.drop(1)
+            phone.matches(Regex("91[6-9][0-9]{9}")) -> phone
+            else -> throw DeviceActionException("no_customer_number")
+        }
+        val uri = Uri.parse("https://wa.me/" + number).buildUpon()
+            .appendQueryParameter("text", message).build()
+        try {
+            withContext(Dispatchers.Main) {
+                appContext.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        } catch (_: ActivityNotFoundException) {
+            throw DeviceActionException("whatsapp_unavailable")
+        }
+        return JSONObject().put("status", "whatsapp_draft_opened")
     }
 
     /**
@@ -157,9 +201,10 @@ class DeviceActions(
         ManualSosResult.NoSmsPermission -> throw DeviceActionException("permission_denied", RidePermission.Sms)
     }
 
-    private fun placeCall(): JSONObject {
+    private fun placeCall(args: JSONObject?): JSONObject {
         if (!granted(Manifest.permission.CALL_PHONE)) throw DeviceActionException("permission_denied", RidePermission.Call)
         val order = orders.activeOrder() ?: throw DeviceActionException("no_active_order")
+        if (args?.optString("order_ref") != referenceFor(order)) throw DeviceActionException("draft_order_changed")
         val number = customerNumber(order)
         val placed = try {
             startPhoneCall(appContext, number)
@@ -172,9 +217,7 @@ class DeviceActions(
 
     /**
      * Answer calls by voice: the LLM heard the rider say to answer or decline the ringing call.
-     * Answering also needs the rider's own latest words, since the phone started ringing and at
-     * most [ANSWER_REPLY_MAX_AGE_MS] old, to be a clear yes here on the phone. Declining needs no
-     * check (the call keeps ringing otherwise, and the caller can call again).
+     * Either action needs the rider's own clear and recent reply from after the phone rang.
      */
     private fun answerCall(action: String): JSONObject {
         val answer = when (action) {
@@ -186,12 +229,12 @@ class DeviceActions(
         if (ringingSince == 0L) throw DeviceActionException("call_not_ringing")
         if (safety.state.value != SafetyState.Idle) throw DeviceActionException("safety_alert_active")
         if (!granted(Manifest.permission.ANSWER_PHONE_CALLS)) throw DeviceActionException("permission_denied")
-        if (answer) {
-            val (text, at) = lastRiderTurn() ?: (null to 0L)
-            val fresh = text != null && at >= ringingSince && System.currentTimeMillis() - at <= ANSWER_REPLY_MAX_AGE_MS
-            val reply = if (fresh) CallReplies.classify(text.orEmpty()) else CallReply.Unclear
-            Log.i(TAG, "Call answer: rider's words ${if (fresh) reply.name.lowercase() else "missing or old"}")
-            if (reply != CallReply.Answer) throw DeviceActionException("rider_did_not_clearly_confirm")
+        val (text, at) = lastRiderTurn() ?: (null to 0L)
+        val fresh = text != null && at >= ringingSince && System.currentTimeMillis() - at <= ANSWER_REPLY_MAX_AGE_MS
+        val reply = if (fresh) CallReplies.classify(text.orEmpty()) else CallReply.Unclear
+        Log.i(TAG, "Call control: rider reply ${reply.name.lowercase()}")
+        if (reply != (if (answer) CallReply.Answer else CallReply.Decline)) {
+            throw DeviceActionException("rider_did_not_clearly_confirm")
         }
         val done = try {
             controlRingingCall(appContext, answer)

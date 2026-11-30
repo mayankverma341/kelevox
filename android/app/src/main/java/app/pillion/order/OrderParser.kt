@@ -52,9 +52,14 @@ object OrderParser {
 
     fun parse(lines: List<OcrLine>): ParsedOrder {
         val rows = groupRows(lines).mapIndexed { i, cells -> Row(i, cells) }
+        val labels = rows.map(::matchLabel)
+        val detailsIndex = labels.indexOfFirst { it?.kind == Kind.Heading && it.section == Section.Customer }
         var section: Section? = null
         for (row in rows) {
-            val match = matchLabel(row)
+            val match = labels[row.index]?.takeUnless {
+                row.index < detailsIndex && it.label.words == listOf(norm("customer")) &&
+                    (it.value.isBlank() || Regex("""^\d+(?:[.,]\d+)?\s*(?:km|m)$""", RegexOption.IGNORE_CASE).matches(it.value))
+            }
             row.label = match
             row.section = match?.section ?: section
             // A heading, or "Customer: Rahul" / "Restaurant: …", starts a block; a one-line
@@ -199,6 +204,14 @@ object OrderParser {
         label("payment", Kind.Heading, Section.Other),
         label("item total", Kind.Heading, Section.Other),
         label("total", Kind.Heading, Section.Other),
+        label("rider", Kind.Heading, Section.Other),
+        label("rider details", Kind.Heading, Section.Other),
+        label("driver", Kind.Heading, Section.Other),
+        label("driver details", Kind.Heading, Section.Other),
+        label("delivery partner", Kind.Heading, Section.Other),
+        label("delivery executive", Kind.Heading, Section.Other),
+        label("courier details", Kind.Heading, Section.Other),
+        label("your delivery partner", Kind.Heading, Section.Other),
         // The pickup side.
         label("pickup", Kind.Heading, Section.Store),
         label("pick up", Kind.Heading, Section.Store),
@@ -394,7 +407,7 @@ object OrderParser {
     private val SUPPORT_WORDS = words("care", "support", "helpline", "toll", "help")
     private val STORE_WORDS = words("restaurant", "store", "shop", "merchant", "outlet", "seller", "sender", "pickup", "kitchen", "dukaan", "दुकान")
     private val CUSTOMER_WORDS = words("customer", "grahak", "ग्राहक", "receiver", "recipient", "drop")
-    private val OTHER_WORDS = words("partner", "rider", "driver", "executive", "agent", "your")
+    private val OTHER_WORDS = words("partner", "rider", "driver", "executive", "agent", "courier", "your")
 
     /** The label just before the number on its row wins; otherwise the section it's in. */
     private fun roleOf(before: String, row: Row): NumberRole {

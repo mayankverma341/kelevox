@@ -16,7 +16,9 @@ sealed interface DropLocation {
     data object Unchecked : DropLocation
 
     /** [approximate]: only the drop's locality was found, not the building. */
-    data class Found(val lat: Double, val lng: Double, val approximate: Boolean) : DropLocation
+    data class Found(val lat: Double, val lng: Double, val approximate: Boolean, val label: String = "") : DropLocation
+
+    data class LookupFailed(val code: String) : DropLocation
 
     /** The map search found nothing, or several far-apart places: no ETA rather than a wrong one. */
     data object NotFound : DropLocation
@@ -166,8 +168,9 @@ class ActiveOrderSource(context: Context) : OrderSource {
 
     /** Update a queued drop without changing the rider's current selection. */
     fun updateDrop(of: Order, drop: DropLocation, area: String) {
-        val located = of.copy(drop = drop, dropArea = area)
-        if (_queue.value.none { it.queueId == of.queueId }) return
+        val saved = _queue.value.firstOrNull { it.queueId == of.queueId } ?: return
+        if (saved.drop is DropLocation.Found && drop !is DropLocation.Found) return
+        val located = saved.copy(drop = drop, dropArea = area)
         val updated = _queue.value.map { if (it.queueId == of.queueId) located else it }
         val current = _order.value.queueId == of.queueId
         val aside = _setAside.value?.queueId == of.queueId
@@ -225,7 +228,8 @@ class ActiveOrderSource(context: Context) : OrderSource {
         .put("sample", isSample)
         .apply {
             when (drop) {
-                is DropLocation.Found -> put("drop", "found").put("lat", drop.lat).put("lng", drop.lng).put("approximate", drop.approximate)
+                is DropLocation.Found -> put("drop", "found").put("lat", drop.lat).put("lng", drop.lng).put("approximate", drop.approximate).put("dropLabel", drop.label)
+                is DropLocation.LookupFailed -> put("drop", "lookup_failed").put("dropError", drop.code)
                 DropLocation.NotFound -> put("drop", "not_found")
                 DropLocation.Unchecked -> put("drop", "unchecked")
             }
@@ -242,7 +246,8 @@ class ActiveOrderSource(context: Context) : OrderSource {
         phoneMasked = json.optBoolean("phoneMasked"),
         isSample = json.optBoolean("sample"),
         drop = when (json.optString("drop")) {
-            "found" -> DropLocation.Found(json.getDouble("lat"), json.getDouble("lng"), json.optBoolean("approximate"))
+            "found" -> DropLocation.Found(json.getDouble("lat"), json.getDouble("lng"), json.optBoolean("approximate"), json.optString("dropLabel"))
+            "lookup_failed" -> DropLocation.LookupFailed(json.optString("dropError"))
             "not_found" -> DropLocation.NotFound
             else -> DropLocation.Unchecked
         },

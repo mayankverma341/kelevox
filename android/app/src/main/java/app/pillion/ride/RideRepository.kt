@@ -6,6 +6,7 @@ import app.pillion.BuildConfig
 import app.pillion.data.BackendApi
 import app.pillion.data.installId
 import app.pillion.data.DropLocation
+import app.pillion.data.BackendException
 import app.pillion.data.Order
 import app.pillion.data.RideCredentials
 import app.pillion.device.DeviceActions
@@ -76,6 +77,7 @@ class RideRepository(
         ringingSinceMs = { ringingSinceMs },
         lastRiderTurn = { callReply },
         navigate = ::directions,
+        updateDrop = { order, drop, area -> orders.updateDrop(order, drop, area) },
     )
 
     private val _permissionNeeded = MutableSharedFlow<RidePermission>(
@@ -132,7 +134,12 @@ class RideRepository(
                 val existing = order.drop
                 val drop = when {
                     existing is DropLocation.Found -> existing
-                    else -> locateDrop(order).first as? DropLocation.Found
+                    else -> {
+                        val (resolved, area) = locateDrop(order)
+                        orders.updateDrop(order, resolved, area)
+                        if (resolved is DropLocation.LookupFailed) throw NavigationUnavailable("navigation_lookup_unavailable")
+                        resolved as? DropLocation.Found
+                    }
                 } ?: throw NavigationUnavailable("navigation_address_not_found")
                 navigation.start(order, drop)
             }
@@ -349,11 +356,14 @@ class RideRepository(
             throw error
         } catch (error: Exception) {
             Log.w(TAG, "Drop not looked up; the server will when ETA is asked", error)
-            return DropLocation.Unchecked to order.dropArea
+            val reason = (error as? BackendException)?.code?.ifBlank { null }
+                ?: if (error is java.io.IOException || error is BackendException) "unreachable" else "lookup_failed"
+            return DropLocation.LookupFailed(reason) to order.dropArea
         }
         val drop = when (result.optString("status")) {
             "found", "approximate" -> DropLocation.Found(
                 result.getDouble("lat"), result.getDouble("lng"), approximate = result.optString("status") == "approximate",
+                label = result.optString("label").takeUnless { it == "null" }.orEmpty(),
             )
             else -> DropLocation.NotFound
         }

@@ -290,7 +290,13 @@ app.post(
 
 // The rider set a scanned order: where is its drop? Asked before or during a ride, so it needs no
 // ride token; the same access as starting a ride (it spends the maps quota), rate-limited per IP.
-app.post('/order/geocode', appOnly, async (req, res) => {
+app.post('/order/geocode', appOnly, findDeliveryPoint);
+app.post('/web/geocode', webLimit, (req, res) => {
+  if (!webMaps()) return res.status(503).json({ error: 'maps_not_configured' });
+  return findDeliveryPoint(req, res);
+});
+
+async function findDeliveryPoint(req, res) {
   if (!geocodeAllowed(req)) return res.status(429).json({ error: 'slow_down' });
   const address = String(req.body?.address ?? '').trim().slice(0, 300);
   const area = String(req.body?.area ?? '').trim().slice(0, 80) || null;
@@ -309,7 +315,7 @@ app.post('/order/geocode', appOnly, async (req, res) => {
     console.warn(`[geocode] failed: ${error.message}`);
     res.status(error instanceof MapsError ? 424 : 500).json({ error: code });
   }
-});
+}
 
 // --- Live Guardian (GUARDIAN_ENABLED): see guardian.js. Nothing here logs names, places or numbers.
 

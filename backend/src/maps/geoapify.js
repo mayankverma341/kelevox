@@ -157,7 +157,7 @@ export async function placesNear(origin, { category, query }, count = 3) {
 // and is exact; "H.No 45, Gali No 3, Mandawali" scores 0.5 and lands on a Gali No 3 5 km away).
 // The locality is the reliable part, checked against the PIN code's area (or the rider's
 // surroundings). A building or landmark counts as found only when it agrees with both; otherwise
-// the locality is used, marked approximate. Streets never count as found: every colony has a "Gali No 3".
+// a verified street or locality is used, marked approximate. A street is never a building-level match.
 
 const PRECISE_TYPES = new Set(['building', 'amenity']);
 // OSM tags villages and small towns as "city".
@@ -182,11 +182,12 @@ async function search(params, bias) {
     lat: r.lat,
     lng: r.lon,
     type: r.result_type,
+    name: r.street || r.name || '',
     match: r.rank?.match_type,
     // A locality's own name, else the suburb; tehsils are administrative, riders don't use them.
     area: [AREA_TYPES.has(r.result_type) ? r.name : null, r.suburb, r.district].find((a) => a && !/tehsil/i.test(a)) ?? null,
     label: r.formatted ?? '',
-  }));
+  })).filter(result => Number.isFinite(result.lat) && Number.isFinite(result.lng));
 }
 
 const located = new Map();
@@ -205,7 +206,7 @@ export async function geocodeAddress(address, { area, near }) {
     area ? search({ text: pin ? `${area}, ${pin}` : area }, near) : [],
   ]);
   const [pinHits, hits, areaHits] = settled.map((s) => (s.status === 'fulfilled' ? s.value : []));
-  if (settled[1].status === 'rejected' && !areaHits.length) throw settled[1].reason;
+  if (settled[1].status === 'rejected' && !areaHits.length && !pinHits.length) throw settled[1].reason;
 
   const anchor = pinHits[0] ?? near;
   const radius = pinHits[0] ? PIN_RADIUS_KM : RIDER_RADIUS_KM;
@@ -225,14 +226,22 @@ export async function geocodeAddress(address, { area, near }) {
     (!locality || distanceKm(precise, locality) <= IN_LOCALITY_KM) &&
     !hits.some((h) => h.type === precise.type && inArea(h) && distanceKm(h, precise) > SAME_PLACE_KM);
 
+  const normalizedAddress = address.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const streets = hits.filter(p => {
+    if (p.type !== 'street' || !inArea(p) || !(locality || pinHits.length === 1)) return false;
+    const name = p.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    return name.length >= 4 && (' ' + normalizedAddress + ' ').includes(' ' + name + ' ') &&
+      (!locality || distanceKm(p, locality) <= IN_LOCALITY_KM);
+  });
+  const street = streets[0];
   let result;
   if (exact) result = point(precise, 'found');
+  else if (street && streets.every(candidate => distanceKm(street, candidate) < 0.75)) result = point(street, 'approximate');
   else if (locality) result = point(locality, 'approximate');
-  else if (places.length) result = { status: 'ambiguous' };
   else if (pinHits.length === 1 && pinHits[0].type === 'postcode' && pinHits[0].match === 'full_match') {
     // A verified postal area can support a rough ETA. It is never a precise drop.
     result = point(pinHits[0], 'approximate');
-  } else result = { status: 'not_found' };
+  } else result = { status: places.length ? 'ambiguous' : 'not_found' };
 
   if (located.size > 100) located.clear();
   if (settled.every((s) => s.status === 'fulfilled')) located.set(key, result);

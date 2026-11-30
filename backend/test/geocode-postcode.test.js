@@ -23,3 +23,22 @@ test('a verified postcode alone only qualifies as an approximate drop', async (c
   });
   assert.deepEqual(unresolved, { status: 'not_found' });
 });
+
+test('a matching street inside the postal area is saved as an approximate point', async (context) => {
+  process.env.GEOAPIFY_API_KEY = 'test-key';
+  const { geocodeAddress } = await import('../src/maps/geoapify.js');
+  context.mock.method(globalThis, 'fetch', async (url) => {
+    const query = new URL(url).searchParams;
+    const results = query.has('postcode')
+      ? [{ lat: 12.9797, lon: 77.6417, result_type: 'postcode', rank: { match_type: 'full_match' } }]
+      : [
+          { lat: 12.9801, lon: 77.642, street: 'Test Main Road', result_type: 'street', formatted: 'Test Main Road, Bengaluru' },
+          { lat: 13.12, lon: 77.77, street: 'Test Main Road', result_type: 'street' },
+        ];
+    return Response.json({ results });
+  });
+  const result = await geocodeAddress('Unknown House, Test Main Road, Bengaluru 560038', {});
+  assert.equal(result.status, 'approximate');
+  assert.equal(result.lat, 12.9801);
+  assert.equal(result.label, 'Test Main Road, Bengaluru');
+});

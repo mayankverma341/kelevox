@@ -8,9 +8,10 @@ type Callbacks = {
   shouldTranslate: () => boolean;
   subtitle: (text: string, english: string) => void;
   device: (command: DeviceCommand) => Promise<unknown>;
+  ended: () => void;
 };
 
-export type VoiceSession = { stop(): Promise<void>; mute(value: boolean): Promise<void> };
+export type VoiceSession = { stop(): Promise<void>; mute(value: boolean): Promise<void>; say(text: string): Promise<unknown> };
 
 export async function startLiveVoice(callbacks: Callbacks, language: string): Promise<VoiceSession> {
   const [{ default: AgoraRTC }, rtmModule] = await Promise.all([import('agora-rtc-sdk-ng'), import('agora-rtm')]);
@@ -76,7 +77,7 @@ export async function startLiveVoice(callbacks: Callbacks, language: string): Pr
         } else if (payload.object === 'pillion.action' && payload.text) {
           callbacks.line('activity', payload.text);
         } else if (payload.object === 'pillion.notice' && payload.code === 'ride_time_limit') {
-          callbacks.status('Voice session ended');
+          callbacks.ended();
           await stop();
         }
       } catch {
@@ -98,7 +99,9 @@ export async function startLiveVoice(callbacks: Callbacks, language: string): Pr
     clientJoined = true;
     await client.publish(microphone);
     callbacks.status('Listening');
-    return { stop, mute: value => microphone.setMuted(value) };
+    return { stop, mute: value => microphone.setMuted(value),
+      say: text => jsonApi('/ride/say', { text, interrupt: false }, session.rideToken),
+    };
   } catch (error) {
     await stop();
     throw error;
@@ -121,7 +124,7 @@ export function listenOnce(language: string, heard: (text: string) => void, stat
   const Recognition = browser.SpeechRecognition ?? browser.webkitSpeechRecognition;
   if (!Recognition) return status('Voice input is unavailable here. Try a sample command.');
   const recognition = new Recognition();
-  recognition.lang = language === 'hinglish' ? 'hi-IN' : language;
+  recognition.lang = language === 'hinglish' ? 'en-IN' : language;
   let failed = false;
   recognition.onresult = event => {
     const phrase = event.results[0]?.[0]?.transcript.trim();

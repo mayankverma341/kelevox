@@ -1,9 +1,16 @@
-export type OrderFields = { name: string; address: string; area: string; payout: string };
+export type OrderFields = { name: string; phone: string; address: string; area: string; payout: string };
 
-const customerHeading = /^customer details\b\s*[:\-]?\s*(.*)$/iu;
-const explicitName = /^(?:customer name|deliver to|name|ग्राहक(?: का नाम)?)\s*(?:[:\-]\s*|\s+|$)(.*)$/iu;
-const addressLabel = /^(?:drop address|drop location|delivery address|address|पता)\s*(?:[:\-]\s*|\s+|$)(.*)$/iu;
-const notName = /^(?:customer(?: details)?|(?:you are|you're) here|call|chat|help|apartment|house|order summary|delivering)$/iu;
+const customerHeading = /^(?:(?:customer|receiver|recipient|consignee)\s+(?:details|info(?:rmation)?|contact)|deliver(?:y)?\s+to|drop[- ]?off(?: details)?|ग्राहक विवरण)(?:\s*[:\-]\s*|\s+|$)(.*)$/iu;
+const otherHeading = /^(?:(?:rider|driver|courier|delivery partner|delivery executive|delivery agent|pickup|restaurant|merchant)(?:\s+(?:details|info(?:rmation)?|contact|name|phone|number|address))?|order summary|items|payment details|bill summary|customer note)(?=\s*[:\-]|\s*$)/iu;
+const explicitName = /^(?:(?:customer|receiver|recipient|consignee)\s+name|ग्राहक का नाम)(?:\s*[:\-]\s*|\s+|$)(.*)$/iu;
+const explicitPhone = /^(?:(?:customer|receiver|recipient|consignee)\s+(?:phone(?: number)?|mobile(?: number)?|number|contact))(?:\s*[:\-]\s*|\s+|$)(.*)$/iu;
+const addressLabel = /^(?:(?:customer|receiver|recipient|delivery|drop(?:[- ]?off)?)\s+address|drop location)(?:\s*[:\-]\s*|\s+|$)(.*)$/iu;
+const genericName = /^name(?:\s*[:\-]\s*|\s+|$)(.*)$/iu;
+const genericAddress = /^(?:address|पता)(?:\s*[:\-]\s*|\s+|$)(.*)$/iu;
+const genericPhone = /^(?:(?:phone|mobile)(?: number)?|contact(?: number)?)(?:\s*[:\-]\s*|\s+|$)(.*)$/iu;
+const notName = /\b(?:details|you are here|you're here|call|chat|help|order|deliver(?:y|ing)|rider|driver|courier|address|phone|mobile|contact|restaurant|location|gate|road|street|sector|residency|apartment|house|pickup|payment|payout)\b|^(?:customer|recipient|receiver|name)$/iu;
+const mobile = /(?:^|[^\d+])((?:\+\s*91[\s.-]*)?[6-9]\d{4}[\s.-]*\d{5})(?!\d)/gu;
+const addressPart = /\b(?:flat|block|house|plot|sector|road|street|lane|residency|apartments?|building|colony|nagar|vihar|complex|near|avenue|floor)\b|\b\d{6}\b|^[\p{L}]{1,3}[- ]\d/iu;
 
 function customerName(raw = ''): string {
   const name = raw.replace(/^[^\p{L}]+/u, '').replace(/\s+(?:apartment|house)$/iu, '').trim();
@@ -11,26 +18,43 @@ function customerName(raw = ''): string {
 }
 
 export function parseOrderText(text: string): OrderFields {
-  const lines = text.split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
-  const detailIndex = lines.findIndex(line => customerHeading.test(line.replace(/^[^\p{L}]+/u, '')));
-  const detailLines = detailIndex >= 0 ? lines.slice(detailIndex + 1, detailIndex + 7) : [];
-  function valueOf(pattern: RegExp) {
-    for (let index = 0; index < lines.length; index++) {
-      const match = lines[index].match(pattern);
-      if (match) return match[1]?.trim() || lines[index + 1] || '';
+  const lines = text.split(/\r?\n/u).map(line => line
+    .replace(/^[^\p{L}\d+]+/u, '').trim()
+    .replace(/^(?:\d{1,2}[.)\]]?|\p{L})\s+(?=(?:customer|receiver|recipient|rider|driver|delivery partner|order summary)\b)/iu, ''))
+    .filter(Boolean);
+  const detailLines: string[] = [];
+  let inCustomerSection = false;
+  for (const line of lines) {
+    const heading = line.match(customerHeading) ?? line.match(/^customer\s*:\s*(.+)$/iu);
+    if (heading) {
+      inCustomerSection = true;
+      if (heading[1]) detailLines.push(heading[1]);
+    } else if (otherHeading.test(line) || /^(?:order summary|customer note)\b/iu.test(line)) {
+      inCustomerSection = false;
+    } else if (inCustomerSection) {
+      detailLines.push(line);
     }
-    return '';
   }
-  const detailName = detailIndex < 0 ? '' : customerName(lines[detailIndex].replace(/^[^\p{L}]+/u, '').match(customerHeading)?.[1]);
-  const genericName = valueOf(/^customer\b\s*[:\-]?\s*(?!(?:details|name|note|address|phone|contact)\b)(.*)$/iu);
-  const name = detailName || detailLines.slice(0, 2).map(customerName).find(Boolean)
-    || customerName(valueOf(explicitName)) || customerName(genericName);
+  function valueOf(rows: string[], pattern: RegExp) {
+    const index = rows.findIndex(line => pattern.test(line));
+    if (index < 0) return '';
+    const following = rows[index + 1] ?? '';
+    return rows[index].match(pattern)?.[1]?.trim()
+      || (customerHeading.test(following) || otherHeading.test(following) ? '' : following);
+  }
+  const compactName = valueOf(lines, /^customer\s*:\s*(.+)$/iu);
+  const name = customerName(valueOf(lines, explicitName)) || customerName(valueOf(detailLines, genericName))
+    || detailLines.slice(0, 2).map(customerName).find(Boolean) || customerName(compactName);
+  const phoneEvidence = valueOf(lines.filter(line => !customerHeading.test(line)), explicitPhone)
+    || valueOf(detailLines, genericPhone) || detailLines.join('\n');
+  const numbers = [...new Set([...phoneEvidence.matchAll(mobile)].map(match => match[1].replace(/[^\d+]/gu, '')))];
+  const phone = numbers.length === 1 ? numbers[0] : '';
   const detailAddress = detailLines
-    .map(line => line.replace(/^[^\p{L}\d]+/u, '').replace(/,\s*$/u, ''))
-    .filter(line => /^(?:[\p{L}]{1,3}-\d|flat\b|house\b|plot\b|sector\b)|\b\d{6}\b/iu.test(line))
-    .join(', ');
-  const payout = valueOf(/^(?:payout|earnings|delivery fee)\s*[:\-]?\s*(.*)$/iu).match(/\d+/u)?.[0] ?? '';
-  return { name: name.slice(0, 65), address: (valueOf(addressLabel) || detailAddress).slice(0, 220), area: '', payout };
+    .filter(line => addressPart.test(line) && (!name || customerName(line) !== name))
+    .map(line => line.replace(/^[A-Z]\s+(?=[A-Z]{1,3}-\d|\d)/u, '').replace(/,\s*$/u, '')).join(', ');
+  const payout = valueOf(lines, /^(?:payout|earnings|delivery fee)\s*[:\-]?\s*(.*)$/iu).match(/\d+/u)?.[0] ?? '';
+  const address = valueOf(lines, addressLabel) || valueOf(detailLines, genericAddress) || detailAddress;
+  return { name: name.slice(0, 65), phone, address: address.slice(0, 220), area: '', payout };
 }
 
 export async function scanOrder(image: File, language: string): Promise<OrderFields> {

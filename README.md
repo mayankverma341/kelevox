@@ -4,7 +4,7 @@ Kelevox is a voice-first Android and browser copilot for delivery riders in Indi
 
 ## Run the web app
 
-Run **docker compose up --build** from this directory with Docker Compose v2.24 or newer. Open **http://localhost:3000**. You can open the main screen, start a browser preview, try the sample delivery commands, draft an SMS, and manage the local queue and earnings without a .env file. Sample deliveries and sample directions are labelled. The preview can recognize a single utterance where the browser provides speech recognition. Typed commands and suggested phrases are available across browsers.
+Run **docker compose up --build** from this directory with Docker Compose v2.24 or newer. Open **http://localhost:3000**. The main screen, local delivery queue and earnings work without a .env file. Choose **Browser preview** for local speech or typed commands, and **Load sample deliveries** to try the optional demo data. **Start ride** connects to the same Agora and Sarvam voice stack as Android when configured. Select English in Settings for English speech recognition.
 
 For local development on Node.js 22 or later, run **npm ci** and **npm run build** in web/, then **npm ci** and **npm start** in backend/. The backend serves the built web UI at the same address.
 
@@ -24,6 +24,10 @@ Create a Render Blueprint from the repository using `render.yaml`, then enter th
 
 Use the service URL and its generated `APP_KEY` as `KELEVOX_BACKEND_URL` and `KELEVOX_APP_KEY` in the private Android `local.properties`. For release builds, set both `KELEVOX_RELEASE_BACKEND_URL` and `KELEVOX_BACKEND_URL` to that URL. Render Free can take about a minute to wake after being idle.
 
+## Railway deployment
+
+The hosted prototype is at [kelevox-production.up.railway.app](https://kelevox-production.up.railway.app). Railway builds the shared Dockerfile. Set the live-provider variables on the service and point `PUBLIC_BASE_URL` at its public HTTPS origin.
+
 ## Build Android
 
 Open android/ in Android Studio with Android SDK 36 and JDK 17. From android/, run **gradlew.bat :app:assembleDebug** on Windows or **./gradlew :app:assembleDebug** on macOS or Linux.
@@ -32,4 +36,6 @@ Debug builds use http://10.0.2.2:3000 by default for an emulator. For a phone, s
 
 For native navigation, enable Navigation SDK for Android and billing in your Google Cloud project. Set KELEVOX_NAVIGATION_API_KEY in android/local.properties and restrict the key to your Android signing certificate and app ID. Tap **Directions** next to the active drop and accept Google’s navigation terms on first use. The demo order goes to Laxmi Nagar, Delhi.
 
-The Android app carries over Pillion’s order OCR, nearby search, earnings and ride summaries, fatigue reminders, transcripts and subtitles, SMS and calls, opt-in crash detection, offline SIM SOS, and Live Guardian. Browser features that rely on Android hardware or telephony are labelled in the UI. The browser can preview SMS approval without sending it. Browser OCR uses Tesseract.js and downloads its model files on first use.
+Both apps can scan and review delivery orders, save a mapped drop, request an ETA, and draft customer messages by voice. When a building cannot be matched, routing may use a verified street, locality, or PIN-code area and mark the point as approximate. Browser OCR uses Tesseract.js and downloads its model files on first use.
+
+Android can send an approved SMS over the phone’s SIM, place calls, accept incoming calls by voice on supported phones, and send SOS to configured emergency contacts. The browser can copy an approved SMS draft. Both apps can open an approved WhatsApp draft addressed to the saved customer for the rider to send in WhatsApp.

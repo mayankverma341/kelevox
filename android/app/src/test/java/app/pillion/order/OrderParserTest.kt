@@ -27,6 +27,25 @@ class OrderParserTest {
         assertEquals("Maya Sen", order.customerName?.value)
     }
 
+    @Test
+    fun keepsTheRecipientPhoneSeparateFromTheRiderPhone() {
+        val order = OrderParser.parse("""
+            Customer
+            2.1 km
+            You are here
+            Delivery Partner
+            Nikhil Desai
+            Phone: +91 92000 12345
+            Customer Details
+            Maya Sen
+            Mobile: +91 91000 12345
+            Drop Address: A-302, Sample Residency, Sector 62, Noida 201309
+            Order Summary
+        """.trimIndent())
+        assertEquals("Maya Sen", order.customerName?.value)
+        assertEquals("+919100012345", order.customerPhone?.value)
+    }
+
     private fun assertField(value: String, confidence: Confidence, field: Field?) {
         assertEquals(value, field?.value)
         assertEquals(confidence, field?.confidence)

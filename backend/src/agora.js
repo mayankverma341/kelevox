@@ -96,7 +96,7 @@ function buildAgent(ride, resumed) {
   return agent
     .withStt(new SarvamSTT({
       apiKey: config.sarvam.apiKey,
-      language: config.sarvam.sttLanguage,
+      language: ride.language === 'en-IN' ? 'en-IN' : config.sarvam.sttLanguage,
       ...(config.sarvam.sttModel ? { model: config.sarvam.sttModel } : {}),
     }))
     .withTts(
@@ -115,7 +115,7 @@ function buildLlm(ride, resumed) {
     const preferred = ride.language === 'kn-IN' ? 'Kannada' : 'Marathi';
     systemMessages.push({ role: 'system', content: 'The rider selected ' + preferred + '. Reply in ' + preferred + ' for mixed or ambiguous turns. Preserve road names and customer message wording. Follow an explicit request for another language.' });
   }
-  if (ride.platform === 'web') systemMessages.push({ role: 'system', content: 'This rider is on the browser. If they ask to text the customer, use prepareSms right away to make the draft and read it back, even if the request says send. Use confirmPendingAction when they approve or cancel. An approved browser draft stays a preview. Only after approval, say sending is available on Android. Calls and SOS are available in the Android app.' });
+  if (ride.platform === 'web') systemMessages.push({ role: 'system', content: 'This rider is on the browser. Use prepareSms for texts or prepareWhatsApp for explicit WhatsApp, then confirmPendingAction on clear approval or cancellation. An approved draft can be copied for SMS or opened in WhatsApp and sent there. Phone calls, direct SIM SMS and emergency SOS are available on Android.' });
   if (config.callAnswer.enabled && ride.platform === 'android') systemMessages.push({ role: 'system', content: CALL_RULES });
   if (resumed) systemMessages.push({ role: 'system', content: RESUMED_CONTEXT });
   const common = {
