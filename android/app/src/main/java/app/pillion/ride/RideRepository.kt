@@ -1,7 +1,9 @@
 package app.pillion.ride
 
-import android.os.SystemClock
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.SystemClock
 import android.util.Log
 import app.pillion.BuildConfig
 import app.pillion.data.BackendApi
@@ -165,11 +167,36 @@ class RideRepository(
                     else -> {
                         val (resolved, area) = locateDrop(order)
                         orders.updateDrop(order, resolved, area)
-                        if (resolved is DropLocation.LookupFailed) throw NavigationUnavailable("navigation_lookup_unavailable")
-                        resolved as? DropLocation.Found
+                        if (resolved is DropLocation.LookupFailed) {
+                            if (BuildConfig.NAVIGATION_CONFIGURED || order.dropAddress.isBlank()) {
+                                throw NavigationUnavailable("navigation_lookup_unavailable")
+                            }
+                            null
+                        } else {
+                            resolved as? DropLocation.Found
+                        }
                     }
-                } ?: throw NavigationUnavailable("navigation_address_not_found")
-                navigation.start(order, drop)
+                }
+                if (!BuildConfig.NAVIGATION_CONFIGURED) {
+                    val destination = drop?.let { "${it.lat},${it.lng}" }
+                        ?: order.dropAddress.takeIf { it.isNotBlank() }
+                        ?: throw NavigationUnavailable("navigation_address_not_found")
+                    val uri = Uri.parse("https://www.google.com/maps/dir/").buildUpon()
+                        .appendQueryParameter("api", "1")
+                        .appendQueryParameter("destination", destination)
+                        .appendQueryParameter("travelmode", "two-wheeler")
+                        .appendQueryParameter("dir_action", "navigate")
+                        .build()
+                    runCatching {
+                        appContext.startActivity(
+                            Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }.getOrElse { throw NavigationUnavailable("navigation_unavailable") }
+                    return@withContext JSONObject()
+                        .put("status", "navigation_started")
+                        .put("approximate", drop?.approximate == true)
+                }
+                navigation.start(order, drop ?: throw NavigationUnavailable("navigation_address_not_found"))
             }
             else -> throw NavigationUnavailable("unknown_navigation_action")
         }

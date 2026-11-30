@@ -137,15 +137,6 @@ fun RideRoute(
         if (permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true) viewModel.startDirections()
         else viewModel.showDirectionsPermissionRequired()
     }
-    val onDirections: () -> Unit = {
-        if (!BuildConfig.NAVIGATION_CONFIGURED || context.granted(Manifest.permission.ACCESS_FINE_LOCATION)) {
-            viewModel.startDirections()
-        } else {
-            directionsPermissionLauncher.launch(
-                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-            )
-        }
-    }
     val openMaps: () -> Unit = {
         val point = order.drop as? DropLocation.Found
         val uri = Uri.parse("https://www.google.com/maps/dir/").buildUpon()
@@ -155,6 +146,17 @@ fun RideRoute(
             .appendQueryParameter("dir_action", "navigate")
             .build()
         context.startSafely(Intent(Intent.ACTION_VIEW, uri))
+    }
+    val onDirections: () -> Unit = {
+        if (!BuildConfig.NAVIGATION_CONFIGURED) {
+            openMaps()
+        } else if (context.granted(Manifest.permission.ACCESS_FINE_LOCATION)) {
+            viewModel.startDirections()
+        } else {
+            directionsPermissionLauncher.launch(
+                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+            )
+        }
     }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
