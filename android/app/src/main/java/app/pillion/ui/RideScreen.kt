@@ -403,15 +403,10 @@ fun RideRoute(
             orders = queue,
             demoPending = demoPending,
             active = order,
-            destination = navigationDestination,
-            status = navigationStatus,
             addDelivery = { if (viewModel.scanAllowed()) viewModel.enterOrderManually() },
             selectDelivery = viewModel::selectDelivery,
             moveDelivery = viewModel::moveDelivery,
             removeDelivery = viewModel::removeDelivery,
-            startDirections = onDirections,
-            stopDirections = viewModel::stopDirections,
-            openMaps = openMaps,
         )
     }
     val displayedState = remember(state, captions) {

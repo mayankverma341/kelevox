@@ -17,10 +17,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.pillion.data.Order
-import app.pillion.R
 import app.pillion.ui.components.PillionCard
 import app.pillion.ui.theme.Pillion
 
@@ -29,15 +27,10 @@ internal fun DeliveryQueueCard(
     orders: List<Order>,
     demoPending: Boolean,
     active: Order,
-    destination: String?,
-    status: String,
     addDelivery: () -> Unit,
     selectDelivery: (String) -> Unit,
     moveDelivery: (String, Int) -> Unit,
     removeDelivery: (String) -> Unit,
-    startDirections: () -> Unit,
-    stopDirections: () -> Unit,
-    openMaps: () -> Unit,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val colors = Pillion.colors
@@ -87,16 +80,6 @@ internal fun DeliveryQueueCard(
                 }
             }
             TextButton(onClick = addDelivery) { Text("Add delivery") }
-        }
-        if (destination != null) {
-            Text("Directions to $destination", color = colors.ink, style = MaterialTheme.typography.bodyMedium)
-            TextButton(onClick = stopDirections) { Text("Stop navigation") }
-        } else {
-            TextButton(onClick = startDirections, enabled = !status.endsWith("…")) { Text("Directions") }
-        }
-        if (status.isNotBlank()) Text(status, color = colors.inkSecondary, style = MaterialTheme.typography.bodySmall)
-        if (destination == null && status.isNotBlank() && !status.endsWith("…") && active.dropAddress.isNotBlank()) {
-            TextButton(onClick = openMaps) { Text(stringResource(R.string.open_google_maps)) }
         }
     }
 }

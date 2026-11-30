@@ -22,6 +22,7 @@ import java.lang.ref.WeakReference
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -53,14 +54,20 @@ class RideNavigation {
             val targetName = if (drop.approximate) drop.label.ifBlank { order.dropArea.ifBlank { "Approximate drop" } } else order.dropAddress
             val target = Waypoint.builder().setLatLng(drop.lat, drop.lng).setTitle(targetName).build()
             val options = RoutingOptions().travelMode(RoutingOptions.TravelMode.TWO_WHEELER)
-            val result = withTimeoutOrNull(15_000) {
-                suspendCancellableCoroutine { done ->
-                    current.setDestination(target, options).setOnResultListener { code ->
-                        if (done.isActive) done.resume(code)
+            var result: Navigator.RouteStatus? = null
+            for (attempt in 0..1) {
+                result = withTimeoutOrNull(15_000) {
+                    suspendCancellableCoroutine { done ->
+                        current.setDestination(target, options).setOnResultListener { code ->
+                            if (done.isActive) done.resume(code)
+                        }
                     }
                 }
+                if (generation != version) throw NavigationUnavailable("navigation_stopped")
+                if (result != Navigator.RouteStatus.NETWORK_ERROR || attempt == 1) break
+                delay(800)
+                if (generation != version) throw NavigationUnavailable("navigation_stopped")
             }
-            if (generation != version) throw NavigationUnavailable("navigation_stopped")
             if (result != Navigator.RouteStatus.OK) {
                 val code = when (result) {
                     Navigator.RouteStatus.LOCATION_DISABLED -> "navigation_location_off"
@@ -103,27 +110,35 @@ class RideNavigation {
             }
             if (accepted != true) throw NavigationUnavailable("navigation_terms_required")
         }
-        return withTimeoutOrNull(15_000) {
-            suspendCancellableCoroutine { done ->
-                NavigationApi.getNavigator(host.application, object : NavigationApi.NavigatorListener {
-                    override fun onNavigatorReady(ready: Navigator) {
-                        if (done.isActive) done.resume(ready)
-                    }
+        for (attempt in 0..1) {
+            try {
+                return withTimeoutOrNull(15_000) {
+                    suspendCancellableCoroutine { done ->
+                        NavigationApi.getNavigator(host.application, object : NavigationApi.NavigatorListener {
+                            override fun onNavigatorReady(ready: Navigator) {
+                                if (done.isActive) done.resume(ready)
+                            }
 
-                    override fun onError(errorCode: Int) {
-                        Log.w("KelevoxNavigation", "Google Navigator initialization error: $errorCode")
-                        val code = when (errorCode) {
-                            NavigationApi.ErrorCode.TERMS_NOT_ACCEPTED -> "navigation_terms_required"
-                            NavigationApi.ErrorCode.LOCATION_PERMISSION_MISSING -> "navigation_location_required"
-                            NavigationApi.ErrorCode.NOT_AUTHORIZED -> "navigation_not_authorized"
-                            NavigationApi.ErrorCode.NETWORK_ERROR -> "navigation_network_error"
-                            else -> "navigation_unavailable"
-                        }
-                        if (done.isActive) done.resumeWithException(NavigationUnavailable(code))
+                            override fun onError(errorCode: Int) {
+                                Log.w("KelevoxNavigation", "Google Navigator initialization error: $errorCode")
+                                val code = when (errorCode) {
+                                    NavigationApi.ErrorCode.TERMS_NOT_ACCEPTED -> "navigation_terms_required"
+                                    NavigationApi.ErrorCode.LOCATION_PERMISSION_MISSING -> "navigation_location_required"
+                                    NavigationApi.ErrorCode.NOT_AUTHORIZED -> "navigation_not_authorized"
+                                    NavigationApi.ErrorCode.NETWORK_ERROR -> "navigation_network_error"
+                                    else -> "navigation_unavailable"
+                                }
+                                if (done.isActive) done.resumeWithException(NavigationUnavailable(code))
+                            }
+                        })
                     }
-                })
+                } ?: throw NavigationUnavailable("navigation_unavailable")
+            } catch (error: NavigationUnavailable) {
+                if (error.code != "navigation_network_error" || attempt == 1) throw error
+                delay(800)
             }
-        } ?: throw NavigationUnavailable("navigation_unavailable")
+        }
+        throw NavigationUnavailable("navigation_unavailable")
     }
 
     fun updateInstruction(value: String?) { instruction = value }
