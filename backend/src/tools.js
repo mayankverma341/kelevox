@@ -5,7 +5,7 @@ import { askPhone, notifyRider, PhoneError, prefetch, takePrefetched } from './r
 import { weatherAt, WeatherError } from './weather.js';
 import { setTimeout as delay } from 'node:timers/promises';
 
-// Pillion's actions, exposed to the LLM as Agora ConvoAI custom tools (llm.tools). Agora's cloud
+// Kelevox's actions, exposed to the LLM as Agora ConvoAI custom tools (llm.tools). Agora's cloud
 // calls POST {PUBLIC_BASE_URL}/tools/<name>; anything that needs the phone (GPS, earnings, SMS,
 // call) is relayed to the app over RTM. Only the LLM's reply is spoken, never the raw result.
 
@@ -148,7 +148,7 @@ export function toolDefinitions(platform = 'android') {
 
 const handlers = {
   // The phone checks the call is still ringing and, for "answer", that the rider's own last words
-  // were a clear yes; then Telecom answers or rejects it. Pillion steps aside once a call is on.
+  // were a clear yes; then Telecom answers or rejects it. Kelevox steps aside once a call is on.
   async answerIncomingCall(ctx, { action }) {
     const { ride } = ctx;
     if (!config.callAnswer.enabled) throw new ToolError(404, 'unknown_tool');

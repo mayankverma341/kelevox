@@ -72,7 +72,7 @@ export const config = {
   guardian: {
     enabled: env('GUARDIAN_ENABLED', 'false').toLowerCase() === 'true',
   },
-  // Answer calls by voice: the phone reports a ringing call, Pillion asks the rider whether to
+  // Answer calls by voice: the phone reports a ringing call, Kelevox asks the rider whether to
   // answer it. Off = no /ride/call-event, no call rules in the prompt.
   callAnswer: {
     enabled: env('CALL_ANSWER_ENABLED', 'false').toLowerCase() === 'true',

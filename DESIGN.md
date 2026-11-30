@@ -27,7 +27,7 @@ spacing:
 
 ## Overview
 
-Kelevox is a rider tool. The Android Compose screens inherit the owner's Pillion design. The browser adapts the same Ride, Earnings, and Safety surfaces. On narrow screens, put the live voice action above the order card. Wider screens show voice and the active order side by side.
+Kelevox is a rider tool. Both the Android Compose screens and the browser adapt the same Ride, Earnings, and Safety surfaces. On narrow screens, put the live voice action above the order card. Wider screens show voice and the active order side by side.
 
 ## Colors
 

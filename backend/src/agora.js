@@ -62,7 +62,7 @@ function buildAgent(ride, resumed) {
         speech_threshold: 0.5,
         start_of_speech: {
           mode: 'vad',
-          // interrupt 160 ms (not lower): short road-noise bursts shouldn't barge in on Pillion.
+          // interrupt 160 ms (not lower): short road-noise bursts shouldn't barge in on Kelevox.
           vad_config: { interrupt_duration_ms: 160, prefix_padding_ms: 240 },
         },
         end_of_speech: {
@@ -166,14 +166,14 @@ function buildLlm(ride, resumed) {
 }
 
 /**
- * Creates a fresh channel, a token for the rider, and starts the Pillion agent in it.
+ * Creates a fresh channel, a token for the rider, and starts the Kelevox agent in it.
  * The agent only listens to this rider's uid and leaves 30 s after the rider disconnects.
  */
 export async function startRide({ platform = 'android', language = 'hinglish', handsFreeWhatsApp = false } = {}) {
   if (!config.publicBaseUrl) {
     throw new Error('PUBLIC_BASE_URL is not set: start cloudflared and put its https URL in backend/.env (tools need it).');
   }
-  const channel = `pillion-${Date.now()}-${randomInt(100_000, 1_000_000)}`;
+  const channel = `kelevox-${Date.now()}-${randomInt(100_000, 1_000_000)}`;
   const uid = randomInt(100_000, 900_000);
 
   // One AccessToken2 with both RTC (audio) and RTM (transcript/state) privileges for the rider.
@@ -213,7 +213,7 @@ export async function startRide({ platform = 'android', language = 'hinglish', h
     guardianBaseUrl: config.guardian.enabled ? config.publicBaseUrl : null,
     // The voice stops after this long (0 = no limit); safety keeps running on the phone.
     maxRideMinutes: config.limits.maxRideMinutes,
-    // Answer calls by voice: the phone may keep Pillion on while it rings and report the call.
+    // Answer calls by voice: the phone may keep Kelevox on while it rings and report the call.
     callAnswer: config.callAnswer.enabled,
   };
 }

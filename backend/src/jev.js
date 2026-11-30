@@ -1,7 +1,7 @@
 import { config } from './config.js';
 
 // Jev (TypeSafe AI's "System One" model) answers typed questions about a state with calibrated
-// probabilities, in well under a second. Pillion never depends on it: every caller has a plain LLM
+// probabilities, in well under a second. Kelevox never depends on it: every caller has a plain LLM
 // path for when Jev is off, slow, rate-limited or unsure.
 
 const COOLDOWN_MS = 30_000;

@@ -13,16 +13,16 @@ class SosMessagesTest {
     @Test
     fun `first SOS after a crash`() {
         assertEquals(
-            "PILLION SOS: Jatin may have had a road accident at 12:31 AM. " +
+            "KELEVOX SOS: Aarav may have had a road accident at 12:31 AM. " +
                 "Location: https://maps.google.com/?q=28.63120,77.28012 (accuracy 15 m). Please call now. " +
-                "Jatin ka accident ho sakta hai, turant call karein.",
-            SosMessages.first("Jatin", SosMessages.Reason.Crash, at, fix),
+                "Aarav ka accident ho sakta hai, turant call karein.",
+            SosMessages.first("Aarav", SosMessages.Reason.Crash, at, fix),
         )
     }
 
     @Test
     fun `messages fit two GSM-7 parts with a long name`() {
-        val longName = "Jatin Kumar Vats"
+        val longName = "Aarav Kumar Roy"
         val messages = listOf(
             SosMessages.first(longName, SosMessages.Reason.Crash, at, fix.copy(ageMs = 7 * 60_000)),
             SosMessages.first(longName, SosMessages.Reason.RiderAsked, at, null),
@@ -38,8 +38,8 @@ class SosMessagesTest {
     @Test
     fun `live link fits three GSM-7 parts with a long tunnel host`() {
         val link = "https://companion-docs-bloggers-reload.trycloudflare.com/g/Ab3_x-9QzLmN0pQrStUvWx"
-        val message = SosMessages.first("Jatin Kumar Vats", SosMessages.Reason.Crash, at, fix.copy(ageMs = 7 * 60_000), link)
-        assertTrue(message.contains("Please call now. Hear and talk to Jatin Kumar Vats live: $link Jatin"))
+        val message = SosMessages.first("Aarav Kumar Roy", SosMessages.Reason.Crash, at, fix.copy(ageMs = 7 * 60_000), link)
+        assertTrue(message.contains("Please call now. Hear and talk to Aarav Kumar Roy live: $link Aarav"))
         assertTrue("GSM-7 only: $message", message.all { it in GSM7 })
         assertTrue("${message.length} chars: $message", message.length <= 3 * 153)
     }
@@ -53,7 +53,7 @@ class SosMessagesTest {
 
     @Test
     fun `no name set`() {
-        assertTrue(SosMessages.first(" ", SosMessages.Reason.Crash, at, fix).startsWith("PILLION SOS: Your contact may have"))
+        assertTrue(SosMessages.first(" ", SosMessages.Reason.Crash, at, fix).startsWith("KELEVOX SOS: Your contact may have"))
     }
 
     private companion object {

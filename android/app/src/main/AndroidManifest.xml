@@ -24,7 +24,7 @@
     <!-- Voice actions: next-drop ETA and nearby places need the rider's position. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <!-- Message / call the customer after a spoken yes; call state pauses Pillion during calls. -->
+    <!-- Message / call the customer after a spoken yes; call state pauses Kelevox during calls. -->
     <uses-permission android:name="android.permission.SEND_SMS" />
     <uses-permission android:name="android.permission.CALL_PHONE" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
@@ -75,7 +75,7 @@
             </intent-filter>
         </activity>
 
-        <!-- "Share → Pillion: scan order" from the delivery app: reads the screenshot, then opens
+        <!-- "Share → Kelevox: scan order" from the delivery app: reads the screenshot, then opens
              the ride screen. No window; never kept in the sharing app's task or in recents. -->
         <activity
             android:name=".ShareOrderActivity"

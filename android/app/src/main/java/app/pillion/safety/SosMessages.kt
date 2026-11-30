@@ -26,15 +26,15 @@ object SosMessages {
             Reason.RiderAsked -> "asked for help" to "$name ko madad chahiye, turant call karein."
         }
         val live = liveLink?.let { " Hear and talk to $name live: $it" }.orEmpty()
-        return "PILLION SOS: $name $what at ${clock(atMs)}. Location: ${location(fix)}. Please call now.$live $hindi"
+        return "KELEVOX SOS: $name $what at ${clock(atMs)}. Location: ${location(fix)}. Please call now.$live $hindi"
     }
 
     fun followUp(riderName: String, atMs: Long, fix: SosFix?): String =
-        "PILLION SOS update ${clock(atMs)}: ${displayName(riderName)}'s location ${location(fix)}."
+        "KELEVOX SOS update ${clock(atMs)}: ${displayName(riderName)}'s location ${location(fix)}."
 
     fun riderOk(riderName: String, atMs: Long): String {
         val name = displayName(riderName)
-        return "PILLION: $name pressed I'M OK at ${clock(atMs)}. $name ne bataya ki woh theek hain."
+        return "KELEVOX: $name pressed I'M OK at ${clock(atMs)}. $name ne bataya ki woh theek hain."
     }
 
     fun location(fix: SosFix?): String {

@@ -1,6 +1,6 @@
 # Kelevox
 
-Kelevox is a voice-first Android and browser copilot for delivery riders in India. It builds on [Pillion](https://github.com/jatinvats123/pillion), Jatin Vats’s first-place project at the 2026 Agora Voice AI Hackathon. [Original demo](https://youtu.be/3c9N2AVr5nM).
+Kelevox is a voice-first Android and browser copilot for delivery riders in India.
 
 ## Run the web app
 

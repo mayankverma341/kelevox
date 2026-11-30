@@ -1,9 +1,9 @@
 {
-  "name": "pillion-backend",
+  "name": "kelevox-backend",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Pillion backend: issues Agora tokens and starts/stops the Conversational AI agent.",
+  "description": "Kelevox backend: issues Agora tokens and starts/stops the Conversational AI agent.",
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
