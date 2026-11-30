@@ -536,14 +536,23 @@ function App() {
   }
 
   async function completeOrder(order: Order) {
-    const startedAt = sessionMode === 'live' && rideOrderId.current === order.id ? launchStarted.current : undefined;
+    const startedAt = active && rideOrderId.current === order.id ? launchStarted.current : undefined;
     const endedAt = Date.now();
     const completed = await changeDeliveryLog(current => {
       const item = current.orders.find(candidate => candidate.id === order.id);
       if (!item) return current;
       return {
         orders: current.orders.filter(candidate => candidate.id !== item.id),
-        trips: [...current.trips, { startedAt, endedAt, drop: item.area || item.address, payout: item.payout, sample: item.sample }],
+        trips: [...current.trips, {
+          startedAt,
+          endedAt,
+          customerName: item.name,
+          area: item.area,
+          address: item.address,
+          drop: item.area || item.address,
+          payout: item.payout,
+          sample: item.sample,
+        }],
       };
     });
     clearOrderControls(order);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { earningSummary, parsePayout } from '../src/data.ts';
+import { earningSummary, parsePayout, tripDisplay } from '../src/data.ts';
 
 test('completed samples appear in earnings history, and missing payouts still count as deliveries', () => {
   const now = new Date('2026-11-30T00:10:00+05:30');
@@ -17,4 +17,23 @@ test('completed samples appear in earnings history, and missing payouts still co
   assert.equal(parsePayout('0'), 0);
   assert.equal(parsePayout('76'), 76);
   assert.equal(parsePayout('-1'), undefined);
+});
+
+test('tripDisplay shows customer, area, address, and resolves legacy sample trips', () => {
+  assert.deepEqual(
+    tripDisplay({ endedAt: 1, customerName: 'Rahul Verma', area: 'Laxmi Nagar', address: 'Laxmi Nagar Metro Station, Delhi', drop: 'Laxmi Nagar', payout: 48 }),
+    { title: 'Rahul Verma · Laxmi Nagar', address: 'Laxmi Nagar Metro Station, Delhi' },
+  );
+  assert.deepEqual(
+    tripDisplay({ endedAt: 1, customerName: 'Priya Sharma', address: 'B-14 Sector 15, Noida', payout: 80 }),
+    { title: 'Priya Sharma · B-14 Sector 15, Noida', address: undefined },
+  );
+  assert.deepEqual(
+    tripDisplay({ endedAt: 1, payout: 54, sample: true }),
+    { title: 'Aman Singh · Preet Vihar', address: 'Preet Vihar Metro Station, Delhi' },
+  );
+  assert.deepEqual(
+    tripDisplay({ endedAt: 1, payout: 90 }),
+    { title: 'Completed delivery', address: undefined },
+  );
 });

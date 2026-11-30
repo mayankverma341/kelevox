@@ -14,7 +14,16 @@ export type Order = {
 export type Point = { lat: number; lng: number };
 export type Maneuver = { text: string; point: Point; meters: number };
 export type Route = { distanceMeters: number; durationSeconds: number; steps: Maneuver[]; destination?: Point; approximate?: boolean };
-export type Trip = { startedAt?: number; endedAt: number; drop?: string; payout: number | null; sample?: boolean };
+export type Trip = {
+  startedAt?: number;
+  endedAt: number;
+  customerName?: string;
+  area?: string;
+  address?: string;
+  drop?: string;
+  payout: number | null;
+  sample?: boolean;
+};
 export type DeliveryLog = { orders: Order[]; trips: Trip[] };
 export type Language = 'en-IN' | 'hi-IN' | 'hinglish' | 'kn-IN' | 'mr-IN';
 
@@ -105,6 +114,21 @@ export function earningSummary(trips: Trip[], now = new Date(), includeSamples =
 
 export function money(amount: number) {
   return new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(amount);
+}
+
+/** Resolves a trip's display title and secondary drop address, including legacy sample entries. */
+export function tripDisplay(trip: Trip): { title: string; address?: string } {
+  const hasInfo = Boolean(trip.customerName?.trim() || trip.area?.trim() || trip.address?.trim() || trip.drop?.trim());
+  const legacySample = !hasInfo && trip.sample && trip.payout != null
+    ? demoOrders.find(order => order.payout === trip.payout)
+    : undefined;
+  const customer = trip.customerName?.trim() || legacySample?.name || '';
+  const area = trip.area?.trim() || trip.drop?.trim() || legacySample?.area || '';
+  const fullAddress = trip.address?.trim() || legacySample?.address || '';
+  const location = area || fullAddress;
+  const title = customer && location ? `${customer} · ${location}` : (customer || location || 'Completed delivery');
+  const address = fullAddress && fullAddress !== location ? fullAddress : undefined;
+  return { title, address };
 }
 
 export function metresBetween(a: Point, b: Point) {

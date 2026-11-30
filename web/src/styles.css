@@ -168,6 +168,8 @@ input::placeholder { color: var(--muted); }
 .metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 20px; border-top: 1px solid var(--line); padding-top: 15px; gap: 12px; }
 .metrics span { display: block; color: var(--muted); }
 .metrics strong { font-size: 1.32rem; font-variant-numeric: tabular-nums; }
+.metrics .pace-ahead { color: var(--valid); }
+.metrics .pace-behind { color: var(--sample); }
 .chart { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; margin-top: 16px; }
 .chart button { display: grid; grid-template-rows: 88px auto; justify-items: center; align-items: center; gap: 6px; padding: 6px 2px 8px; border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--muted); }
 .chart button:hover { background: var(--soft); }
@@ -184,6 +186,7 @@ input::placeholder { color: var(--muted); }
 .trip-history li { border-top: 1px solid var(--line); padding: 11px 0; }
 .trip-row > div { overflow-wrap: anywhere; }
 .trip-row p, .trip-money, .payout-form label { font-size: .87rem; }
+.trip-address { margin-top: 2px; }
 .trip-money { display: grid; justify-items: end; text-align: right; max-width: 9rem; font-variant-numeric: tabular-nums; }
 .button.quiet.payout-edit { padding: 5px 0 5px 8px; min-height: 34px; color: var(--violet); }
 .payout-form { margin-top: 10px; }
