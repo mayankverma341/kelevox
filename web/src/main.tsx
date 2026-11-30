@@ -588,7 +588,10 @@ function App() {
     <>
       <header className="topbar">
         <div className="top-inner">
-          <a className="brand" href="/" aria-label="Kelevox home"><img src="/kelevox.svg" alt="" /><span>Kelevox</span></a>
+          <a className="brand" href="/" aria-label="Kelevox home">
+            <img className="brand-logo brand-logo--light" src="/brand/kelevox-logo-light.svg" alt="Kelevox" width={142} height={40} />
+            <img className="brand-logo brand-logo--dark" src="/brand/kelevox-logo-dark.svg" alt="Kelevox" width={142} height={40} />
+          </a>
           <nav className="wide-tabs" aria-label="Main sections">
             {tabs.map(({ title, Icon }) => <button key={title} onClick={() => setTab(title)} aria-current={tab === title ? 'page' : undefined}><Icon size={18} />{title}</button>)}
           </nav>

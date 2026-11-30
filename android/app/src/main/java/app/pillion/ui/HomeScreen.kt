@@ -164,7 +164,7 @@ internal fun HomeBar(sosEnabled: Boolean, onSos: () -> Unit, onOpenSettings: () 
         ) {
             // .polish .brand svg: 9 px corners, 0 2px 6px rgba(21,19,28,.18).
             Image(
-                painterResource(R.drawable.ic_pillion_logo),
+                painterResource(if (c.isDark) R.drawable.ic_pillion_logo_dark else R.drawable.ic_pillion_logo),
                 contentDescription = null,
                 modifier = Modifier
                     .size(30.dp)

@@ -1,26 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Status-bar icon for Pillion's notifications: the logo's "P" and orb, white on transparent. -->
+<!-- Status-bar icon for Kelevox notifications: Kelevox "k" symbol, white on transparent. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
     <group
-        android:scaleX="0.58"
-        android:scaleY="0.58"
-        android:translateX="-7.14"
-        android:translateY="-6.56">
+        android:translateX="5.625"
+        android:translateY="2.625"
+        android:scaleX="0.1875"
+        android:scaleY="0.1875">
         <path
-            android:pathData="M22,48V16"
+            android:pathData="M9,9V91"
             android:strokeColor="#FFFFFFFF"
-            android:strokeWidth="6"
-            android:strokeLineCap="round" />
+            android:strokeWidth="18"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
         <path
-            android:pathData="M22,27a11,11 0 1,0 22,0a11,11 0 1,0 -22,0"
+            android:pathData="M56,36L31,64L59,91"
             android:strokeColor="#FFFFFFFF"
-            android:strokeWidth="6" />
-        <path
-            android:fillColor="#FFFFFFFF"
-            android:pathData="M28.4,27a4.6,4.6 0 1,0 9.2,0a4.6,4.6 0 1,0 -9.2,0" />
+            android:strokeWidth="18"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
     </group>
 </vector>
