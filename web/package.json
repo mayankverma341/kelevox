@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --configLoader native --host 0.0.0.0",
-    "build": "node ../scripts/sync-tokens.mjs --check && tsc --noEmit && vite build --configLoader native"
+    "build": "node ../scripts/sync-tokens.mjs --check --web && tsc --noEmit && vite build --configLoader native"
   },
   "dependencies": {
     "agora-rtc-sdk-ng": "^4.24.8",
