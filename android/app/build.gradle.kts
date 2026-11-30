@@ -107,7 +107,21 @@ android {
 
 val verifyDesignTokens by tasks.registering(Exec::class) {
     val script = rootProject.file("../scripts/sync-tokens.mjs")
-    onlyIf { script.exists() }
+    onlyIf {
+        if (!script.exists()) return@onlyIf false
+        if (System.getenv("CI") == "true") return@onlyIf true
+        val hasNode = runCatching {
+            val process = ProcessBuilder("node", "--version")
+                .redirectErrorStream(true)
+                .start()
+            process.inputStream.close()
+            process.waitFor() == 0
+        }.getOrDefault(false)
+        if (!hasNode) {
+            logger.lifecycle("Skipping verifyDesignTokens: 'node' not found on PATH")
+        }
+        hasNode
+    }
     workingDir = rootProject.projectDir.parentFile
     commandLine("node", script.absolutePath, "--check")
 }

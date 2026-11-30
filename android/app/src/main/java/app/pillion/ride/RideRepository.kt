@@ -113,12 +113,16 @@ class RideRepository(
     /** When the phone started ringing (wall clock), 0 when it isn't. */
     @Volatile
     private var ringingSinceMs = 0L
+    /** Wall-clock start of the currently active drop leg (ride start or previous drop completion). */
+    @Volatile
+    private var activeOrderStartedAtMs = 0L
     private val uiPrefs = appContext.pillion.uiPrefs
     private val contacts = appContext.pillion.contacts
 
     suspend fun start(): RideCredentials {
         lastRiderText = null
         lastRiderTextAt = 0L
+        activeOrderStartedAtMs = System.currentTimeMillis()
         val ride = withContext(NonCancellable) { api.startAgent(uiPrefs.voiceLanguage.value.id) }
         voice.keepAudioWhileRinging = ride.callAnswer && uiPrefs.answerCalls.value
         try {
@@ -165,16 +169,24 @@ class RideRepository(
     suspend fun completeActiveDelivery(): JSONObject = withContext(Dispatchers.Main.immediate) {
         val completed = orders.activeOrder()
         val now = System.currentTimeMillis()
-        recordTrip(now, now, completed)
+        val startedAt = activeOrderStartedAtMs.takeIf { it in 1L..now } ?: now
+        recordTrip(startedAt, now, completed)
         orders.completeOrder(completed)
+        activeOrderStartedAtMs = now
         navigation.stop()
-        val next = orders.activeOrder()
-        voice.showActionLine("✓ Delivered · Next: ${next.customerName}", failed = false)
+        val remaining = orders.queue.value.size
+        val next = if (remaining > 0) orders.activeOrder() else null
+        val actionLine = if (next != null) {
+            "✓ Delivered · Next: ${next.customerName}"
+        } else {
+            "✓ Delivered (${completed.customerName})"
+        }
+        voice.showActionLine(actionLine, failed = false)
         JSONObject()
             .put("status", "completed")
             .put("completed_name", completed.customerName)
-            .put("remaining", orders.queue.value.size)
-            .put("next_customer", next.customerName)
+            .put("remaining", remaining)
+            .put("next_customer", next?.customerName ?: JSONObject.NULL)
     }
 
     /**

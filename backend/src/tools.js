@@ -717,6 +717,7 @@ const TOOL_LABELS = {
   getNextDropEta: 'ETA',
   getPendingDeliveries: 'Queue',
   getActiveDelivery: 'Order',
+  completeActiveDelivery: 'Delivery',
   getCurrentTime: 'Time',
   getCurrentLocation: 'Location',
   controlNavigation: 'Navigation',

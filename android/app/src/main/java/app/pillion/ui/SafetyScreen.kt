@@ -118,7 +118,6 @@ fun SafetyRoute(onBack: () -> Unit, onOpenSettings: () -> Unit, viewModel: Safet
                             Tag(slotLabel)
                             ContactRow(
                                 contact = contact,
-                                first = slotIndex == 0,
                                 canMoveUp = slotIndex > 0,
                                 canMoveDown = slotIndex < contacts.lastIndex,
                                 onMove = { by -> store.move(slotIndex, by) },
@@ -176,7 +175,6 @@ fun SafetyRoute(onBack: () -> Unit, onOpenSettings: () -> Unit, viewModel: Safet
 @Composable
 private fun ContactRow(
     contact: EmergencyContact,
-    first: Boolean,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     onMove: (Int) -> Unit,
@@ -187,7 +185,6 @@ private fun ContactRow(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(contact.name, style = MaterialTheme.typography.titleMedium, color = colors.ink)
             Text(contact.number, style = MaterialTheme.typography.bodyMedium, color = colors.inkSecondary)
-            if (first) Tag(stringResource(R.string.safety_first_contact), Modifier.padding(top = Space.xs))
         }
         if (canMoveUp) RoundIconButton(R.drawable.ic_arrow_upward, stringResource(R.string.move_up_description, contact.name), { onMove(-1) })
         if (canMoveDown) RoundIconButton(R.drawable.ic_arrow_downward, stringResource(R.string.move_down_description, contact.name), { onMove(1) })

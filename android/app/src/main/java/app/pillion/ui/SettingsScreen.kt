@@ -99,10 +99,14 @@ fun SettingsRoute(onBack: () -> Unit, onOpenRide: () -> Unit, viewModel: RideVie
         context.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(context.packageName) ?: true
     }
     val colors = Pillion.colors
-    BackHandler(onBack = onBack)
+    val saveAndBack = {
+        if (name.trim() != savedName) contacts.setRiderName(name)
+        onBack()
+    }
+    BackHandler(onBack = saveAndBack)
 
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        ScreenHeader(stringResource(R.string.settings), onBack)
+        ScreenHeader(stringResource(R.string.settings), saveAndBack)
         Column(
             Modifier
                 .verticalScroll(rememberScrollState())

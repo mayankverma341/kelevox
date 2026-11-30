@@ -167,13 +167,12 @@ export function OrderPanel({
           <p className="draft-copy">{draft.text}</p>
           {draft.approved ? (
             <div className="order-actions">
-              {draft.kind === 'whatsapp' && draftLink ? (
+              {draft.kind === 'whatsapp' && draftLink && (
                 <a className="button secondary" href={draftLink} target="_blank" rel="noreferrer">Open WhatsApp</a>
-              ) : (
-                <button className="button secondary" onClick={() => onCopyDraft(draft.text)}>
-                  {draft.kind === 'whatsapp' ? 'Copy message' : 'Copy SMS'}
-                </button>
               )}
+              <button className="button secondary" onClick={() => onCopyDraft(draft.text)}>
+                {draft.kind === 'whatsapp' ? 'Copy message' : 'Copy SMS'}
+              </button>
             </div>
           ) : sessionMode === 'live' ? (
             <p className="muted">Say yes or cancel.</p>
