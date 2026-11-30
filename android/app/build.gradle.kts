@@ -24,7 +24,7 @@ val releaseBackendUrl: String = providers.gradleProperty("KELEVOX_RELEASE_BACKEN
     ?: localProperties.getProperty("KELEVOX_RELEASE_BACKEND_URL")
     ?: providers.gradleProperty("PILLION_RELEASE_BACKEND_URL").orNull
     ?: localProperties.getProperty("PILLION_RELEASE_BACKEND_URL")
-    ?: "https://kelevox-production.up.railway.app"
+    ?: "https://kelevox.up.railway.app"
 require(runCatching { URI(releaseBackendUrl).let {
     it.scheme == "https" && it.host != null && it.host !in setOf("localhost", "127.0.0.1", "10.0.2.2", "::1", "[::1]")
 } }.getOrDefault(false)) { "Set KELEVOX_RELEASE_BACKEND_URL to the public HTTPS backend." }

@@ -26,7 +26,7 @@ Use the service URL and its generated `APP_KEY` as `KELEVOX_BACKEND_URL` and `KE
 
 ## Railway deployment
 
-The hosted prototype is at [kelevox-production.up.railway.app](https://kelevox-production.up.railway.app). Railway builds the shared Dockerfile. Set the live-provider variables on the service and point `PUBLIC_BASE_URL` at its public HTTPS origin.
+The hosted prototype is at [kelevox.up.railway.app](https://kelevox.up.railway.app). Railway builds the shared Dockerfile. Set the live-provider variables on the service and point `PUBLIC_BASE_URL` at its public HTTPS origin.
 
 ## Build Android
 

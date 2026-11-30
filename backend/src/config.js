@@ -40,8 +40,12 @@ export const config = {
     minimaxVoiceId: env('MINIMAX_VOICE_ID', 'English_captivating_female1'),
   },
   turnDetectionLanguage: env('TURN_DETECTION_LANGUAGE', 'hi-IN'),
-  // Public HTTPS address where Agora calls Kelevox tools. Render supplies its own origin.
-  publicBaseUrl: (env('PUBLIC_BASE_URL') || env('RENDER_EXTERNAL_URL')).replace(/\/+$/, ''),
+  // Public HTTPS address where Agora calls Kelevox tools. Render/Railway supply their own origin.
+  publicBaseUrl: (
+    env('PUBLIC_BASE_URL')
+    || env('RENDER_EXTERNAL_URL')
+    || (env('RAILWAY_PUBLIC_DOMAIN') ? `https://${env('RAILWAY_PUBLIC_DOMAIN')}` : '')
+  ).replace(/\/+$/, ''),
   // Starting agents through the tunnel is refused unless this is on (phone on mobile data).
   allowPublicRideStart: env('ALLOW_PUBLIC_RIDE_START', 'false').toLowerCase() === 'true',
   jev: {
