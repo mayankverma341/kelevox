@@ -55,7 +55,6 @@ function App() {
   const [orderError, setOrderError] = useState<{ field: string; message: string }>();
   const [draft, setDraft] = useState<Draft>();
   const [activeRoute, setActiveRoute] = useState<ActiveRoute>();
-  const [showAllSteps, setShowAllSteps] = useState(false);
   const [nextTurnMeters, setNextTurnMeters] = useState<number>();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
@@ -193,10 +192,6 @@ function App() {
     return order.approximate || (order.point == null && 'approximate' in drop && drop.approximate)
       ? { ...route, approximate: true } : route;
   }
-
-  useEffect(() => {
-    setShowAllSteps(false);
-  }, [activeRoute?.route]);
 
   useEffect(() => {
     setNextTurnMeters(undefined);
@@ -662,8 +657,8 @@ function App() {
               const rem = remaining(activeRoute.route, activeRoute.step);
               const steps = activeRoute.route.steps;
               const current = steps[activeRoute.step];
-              const upcoming = steps.slice(activeRoute.step + 1, activeRoute.step + 4);
-              const hiddenCount = Math.max(0, steps.length - (activeRoute.step + 4));
+              const upcoming = steps.slice(activeRoute.step + 1, activeRoute.step + 5);
+              const remainingAfter = Math.max(0, steps.length - (activeRoute.step + 5));
 
               return <section className="panel route-panel" aria-label="Route directions">
                 <div className="panel-title">
@@ -678,17 +673,14 @@ function App() {
                   <span className="turn-distance">{nextTurnMeters != null ? `In ${formatMeters(nextTurnMeters)}` : formatMeters(current.meters)}</span>
                   <strong>{current.text}</strong>
                 </div>}
-                {!showAllSteps ? <>
-                  {upcoming.length > 0 && <ol className="upcoming-steps" start={activeRoute.step + 2}>
-                    {upcoming.map((step, i) => <li key={activeRoute.step + 1 + i}><span className="step-row"><span>{step.text}</span><small>{formatMeters(step.meters)}</small></span></li>)}
-                  </ol>}
-                  {hiddenCount > 0 && <button className="button quiet" onClick={() => setShowAllSteps(true)}>Show all {steps.length - activeRoute.step} remaining turns</button>}
-                </> : <>
-                  <ol className="all-steps" start={activeRoute.step + 1}>
-                    {steps.slice(activeRoute.step).map((step, i) => <li className={i === 0 ? 'current-step' : ''} key={activeRoute.step + i}><span className="step-row"><span>{step.text}</span><small>{formatMeters(step.meters)}</small></span></li>)}
-                  </ol>
-                  <button className="button quiet" onClick={() => setShowAllSteps(false)}>Show fewer turns</button>
-                </>}
+                {upcoming.length > 0 && <ol className="upcoming-steps" start={activeRoute.step + 2}>
+                  {upcoming.map((step, i) => <li key={activeRoute.step + 1 + i}>
+                    <span className="step-num" aria-hidden="true">{activeRoute.step + 2 + i}.</span>
+                    <span className="step-text">{step.text}</span>
+                    <small>{formatMeters(step.meters)}</small>
+                  </li>)}
+                </ol>}
+                {remainingAfter > 0 && <p className="muted more-turns">+{remainingAfter} more {remainingAfter === 1 ? 'turn' : 'turns'} ahead</p>}
               </section>;
             })()}
             {draft && <section className="panel draft-panel" aria-label="Message draft">
