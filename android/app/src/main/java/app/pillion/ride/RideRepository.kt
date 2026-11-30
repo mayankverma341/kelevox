@@ -85,6 +85,7 @@ class RideRepository(
         lastRiderTurn = { callReply },
         navigate = ::directions,
         updateDrop = { order, drop, area -> orders.updateDrop(order, drop, area) },
+        completeDelivery = ::completeActiveDelivery,
     )
 
     private val _permissionNeeded = MutableSharedFlow<RidePermission>(
@@ -159,6 +160,22 @@ class RideRepository(
     }
 
     suspend fun stopDirections() { navigation.stop() }
+
+    /** Marks the active order delivered mid-shift without closing the Agora voice session. */
+    suspend fun completeActiveDelivery(): JSONObject = withContext(Dispatchers.Main.immediate) {
+        val completed = orders.activeOrder()
+        val now = System.currentTimeMillis()
+        recordTrip(now, now, completed)
+        orders.completeOrder(completed)
+        navigation.stop()
+        val next = orders.activeOrder()
+        voice.showActionLine("✓ Delivered · Next: ${next.customerName}", failed = false)
+        JSONObject()
+            .put("status", "completed")
+            .put("completed_name", completed.customerName)
+            .put("remaining", orders.queue.value.size)
+            .put("next_customer", next.customerName)
+    }
 
     /**
      * The ride's Agora agent as the voice of a safety alert: Agora's speak API (via the backend)
@@ -428,9 +445,13 @@ class RideRepository(
         api.stopAgent(ride)
     }
 
-    /** Adds the finished ride to the trip history, paid at the active order's payout (seeded for now). */
-    suspend fun recordTrip(startedAt: Long, endedAt: Long, order: Order) = withContext(Dispatchers.IO) {
+    /** Adds the finished ride to the trip history, returning its database row id. */
+    suspend fun recordTrip(startedAt: Long, endedAt: Long, order: Order): Long = withContext(Dispatchers.IO) {
         earnings.addLiveTrip(startedAt, endedAt, order.dropArea, order.payoutRupees, order.isDemo || order.isSample)
+    }
+
+    suspend fun updateTripPayout(tripId: Long, earnedRupees: Int) = withContext(Dispatchers.IO) {
+        earnings.updateTripPayout(tripId, earnedRupees)
     }
 
     suspend fun caption(ride: RideCredentials, text: String, roman: Boolean, english: Boolean) =

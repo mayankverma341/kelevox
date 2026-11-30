@@ -1,0 +1,45 @@
+/* Generated from design/tokens.json by scripts/sync-tokens.mjs. Do not edit hex values directly. */
+:root {
+  color-scheme: dark;
+  --radius-panel: 24px;
+  --radius-control: 16px;
+  --space-compact: 8px;
+  --space-regular: 16px;
+  --space-section: 24px;
+  --bg: #0c101b;
+  --surface: #131a2d;
+  --panel: #131a2d;
+  --panel-top: #1a243d;
+  --line: #273556;
+  --ink: #f4f7ff;
+  --muted: #9aa7c4;
+  --soft: #1a243d;
+  --soft-active: #202f54;
+  --accent: #8ba6ff;
+  --on-accent: #0e1320;
+  --focus: #8ba6ff;
+  --valid: #5fd4b4;
+  --sample: #ffc94d;
+  --safety: #ff8a7f;
+  --sos-fill: #d92d20;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f6fc;
+  --surface: #ffffff;
+  --panel: #ffffff;
+  --panel-top: #ffffff;
+  --line: #dbe2f2;
+  --ink: #11182b;
+  --muted: #4b5773;
+  --soft: #e7ecf8;
+  --soft-active: #dfe8ff;
+  --accent: #2455f5;
+  --on-accent: #ffffff;
+  --focus: #2455f5;
+  --valid: #16714b;
+  --sample: #995a08;
+  --safety: #b42318;
+  --sos-fill: #d92d20;
+}

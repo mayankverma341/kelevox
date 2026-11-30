@@ -104,66 +104,66 @@ val HomeStartGradient = listOf(0f to Color(0xFF1B44CF), 0.55f to Color(0xFF2455F
 val HomeLight = HomeColors(
     isDark = false,
     page = BackgroundLayers(
-        top = Color(0xFFF4F6FC),
-        bottom = Color(0xFFF4F6FC),
+        top = DesignTokens.Light.bg,
+        bottom = DesignTokens.Light.bg,
         spots = listOf(
-            BackgroundLayers.Spot(Color(0xFFFFFFFF), cx = 0.15f, cy = 0.10f, rx = 0.90f, ry = 0.50f, stop = 0.60f),
+            BackgroundLayers.Spot(DesignTokens.Light.surface, cx = 0.15f, cy = 0.10f, rx = 0.90f, ry = 0.50f, stop = 0.60f),
             BackgroundLayers.Spot(Color(0xFFDDE6FA), cx = 0.90f, cy = 1.00f, rx = 0.80f, ry = 0.45f, stop = 0.70f),
         ),
     ),
-    ink = Color(0xFF11182B),
-    sub = Color(0xFF4B5773),
-    bar = Color(0xC7F4F6FC),
+    ink = DesignTokens.Light.ink,
+    sub = DesignTokens.Light.inkMuted,
+    bar = DesignTokens.Light.bg.copy(alpha = 0.78f),
     capsuleFill = Color(0xD9FFFFFF),
     capsuleBorder = Color(0xF2FFFFFF),
     capsuleShadows = listOf(CssShadow(Color(0x0F142044), 1f, 2f), CssShadow(Color(0x14142044), 6f, 16f)),
     capsuleIcon = Color(0xFF1E2A4A),
-    sosFill = SosMid,
-    sosBorder = Color(0xFFB42318),
-    sosShadows = listOf(CssShadow(Color(0x40B42318), 2f, 6f)),
+    sosFill = DesignTokens.Light.sos,
+    sosBorder = DesignTokens.Light.danger,
+    sosShadows = listOf(CssShadow(DesignTokens.Light.danger.copy(alpha = 0.25f), 2f, 6f)),
     fixFill = Color(0xFFFDECEC),
     fixBorder = Color(0xFFF1B8B8),
-    fixInk = Color(0xFF8E1B1B),
-    glowViolet = Color(0x8C2455F5),
-    glowBlue = Color(0x738BA6FF),
+    fixInk = DesignTokens.Light.danger,
+    glowViolet = DesignTokens.Light.accent.copy(alpha = 0.55f),
+    glowBlue = DesignTokens.Dark.accent.copy(alpha = 0.45f),
     glowBlur = 8f,
     cardTop = Color(0xBDFFFFFF),
     cardBottom = Color(0x70FFFFFF),
     cardBorder = Color(0xE6FFFFFF),
     cardHighlight = Color(0xF2FFFFFF),
     cardShadows = listOf(CssShadow(Color(0x1F1E3A8A), 16f, 36f), CssShadow(Color(0x141E3A8A), 1f, 3f)),
-    label = Color(0xFF11182B),
-    name = Color(0xFF11182B),
+    label = DesignTokens.Light.ink,
+    name = DesignTokens.Light.ink,
     meta = Color(0xFF1E2A4A),
-    metaIcon = Color(0xFF4B5773),
+    metaIcon = DesignTokens.Light.inkMuted,
     noteFill = Color(0x8CFFFFFF),
     noteBorder = Color(0xE6FFFFFF),
     noteInk = Color(0xFF334060),
     softFill = Color(0xB8FFFFFF),
     softBorder = Color(0xF2FFFFFF),
-    softInk = Color(0xFF11182B),
-    softHighlight = Color(0xFFFFFFFF),
+    softInk = DesignTokens.Light.ink,
+    softHighlight = DesignTokens.Light.surface,
     softShadows = listOf(CssShadow(Color(0x141E3A8A), 2f, 8f)),
     link = Color(0xFF1B44CF),
-    hint = Color(0xFF4B5773),
-    sheetMid = Color(0xEBF4F6FC),
+    hint = DesignTokens.Light.inkMuted,
+    sheetMid = DesignTokens.Light.bg.copy(alpha = 0.92f),
     sheetEnd = Color(0xFFEDF1FA),
-    startShadows = listOf(CssShadow(Color(0x292455F5), 4f, 12f), CssShadow(Color(0x1F2455F5), 1f, 2f)),
+    startShadows = listOf(CssShadow(DesignTokens.Light.accent.copy(alpha = 0.16f), 4f, 12f), CssShadow(DesignTokens.Light.accent.copy(alpha = 0.12f), 1f, 2f)),
     tabsFill = Color(0xF7FFFFFF),
-    tabsBorder = Color(0x0F11182B),
+    tabsBorder = DesignTokens.Light.ink.copy(alpha = 0.06f),
     tabsShadows = listOf(CssShadow(Color(0x0F142044), 1f, 2f), CssShadow(Color(0x1A142044), 10f, 26f)),
     tabInk = Color(0xFF334060),
     tabOnFill = Color(0xFFDCE5FF),
     tabOnInk = Color(0xFF142044),
-    rule = Color(0x1411182B),
-    strong = Color(0xFF11182B),
-    cardInk = Color(0xFF11182B),
-    muted = Color(0xFF4B5773),
+    rule = DesignTokens.Light.ink.copy(alpha = 0.08f),
+    strong = DesignTokens.Light.ink,
+    cardInk = DesignTokens.Light.ink,
+    muted = DesignTokens.Light.inkMuted,
     noteIcon = Color(0xFF647292),
     okFill = Color(0xFFE3F5EA),
-    okIcon = Color(0xFF157F3D),
+    okIcon = DesignTokens.Light.success,
     alertFill = Color(0xFFFDECEC),
-    alertIcon = Color(0xFFC62828),
+    alertIcon = DesignTokens.Light.danger,
 )
 
 val HomeDark = HomeColors(
@@ -172,8 +172,8 @@ val HomeDark = HomeColors(
         top = DarkColors.background,
         bottom = DarkColors.background,
         spots = listOf(
-            BackgroundLayers.Spot(Color(0x182455F5), cx = 0.10f, cy = 0.05f, rx = 0.90f, ry = 0.50f, stop = 0.60f),
-            BackgroundLayers.Spot(Color(0x148BA6FF), cx = 0.95f, cy = 1.00f, rx = 0.80f, ry = 0.45f, stop = 0.70f),
+            BackgroundLayers.Spot(DesignTokens.Light.accent.copy(alpha = 0.09f), cx = 0.10f, cy = 0.05f, rx = 0.90f, ry = 0.50f, stop = 0.60f),
+            BackgroundLayers.Spot(DesignTokens.Dark.accent.copy(alpha = 0.08f), cx = 0.95f, cy = 1.00f, rx = 0.80f, ry = 0.45f, stop = 0.70f),
         ),
     ),
     ink = DarkColors.ink,
@@ -183,24 +183,24 @@ val HomeDark = HomeColors(
     capsuleBorder = Color(0x17FFFFFF),
     capsuleShadows = emptyList(),
     capsuleIcon = Color(0xFFE6ECFF),
-    sosFill = SosMid,
+    sosFill = DesignTokens.Dark.sos,
     sosBorder = Color(0xFFF04438),
     sosShadows = listOf(CssShadow(Color(0x66000000), 2f, 8f)),
     fixFill = Color(0x1FEF4444),
     fixBorder = Color(0x61EF4444),
-    fixInk = Color(0xFFFCA5A5),
-    glowViolet = Color(0x1F2455F5),
-    glowBlue = Color(0x148BA6FF),
+    fixInk = DesignTokens.Dark.danger,
+    glowViolet = DesignTokens.Light.accent.copy(alpha = 0.12f),
+    glowBlue = DesignTokens.Dark.accent.copy(alpha = 0.08f),
     glowBlur = 18f,
     cardTop = DarkColors.surfaceHigh.copy(alpha = 0.85f),
     cardBottom = DarkColors.surface.copy(alpha = 0.75f),
     cardBorder = DarkColors.hairline,
     cardHighlight = Color(0x24FFFFFF),
     cardShadows = listOf(CssShadow(Color(0x73000000), 18f, 40f)),
-    label = Color(0xFFF4F7FF),
+    label = DarkColors.ink,
     name = Color(0xFFFFFFFF),
     meta = Color(0xFFD5DEF2),
-    metaIcon = Color(0xFF9AA7C4),
+    metaIcon = DarkColors.inkSecondary,
     noteFill = Color(0x0DFFFFFF),
     noteBorder = Color(0x17FFFFFF),
     noteInk = Color(0xFFC5D0E8),
@@ -209,26 +209,26 @@ val HomeDark = HomeColors(
     softInk = Color(0xFFFFFFFF),
     softHighlight = Color(0x14FFFFFF),
     softShadows = emptyList(),
-    link = Color(0xFF8BA6FF),
-    hint = Color(0xFF9AA7C4),
+    link = DesignTokens.Dark.accent,
+    hint = DarkColors.inkSecondary,
     sheetMid = DarkColors.background.copy(alpha = 0.92f),
     sheetEnd = DarkColors.background,
-    startShadows = listOf(CssShadow(Color(0x472455F5), 6f, 18f)),
+    startShadows = listOf(CssShadow(DesignTokens.Light.accent.copy(alpha = 0.28f), 6f, 18f)),
     tabsFill = DarkColors.surface.copy(alpha = 0.94f),
     tabsBorder = Color(0x14FFFFFF),
     tabsShadows = listOf(CssShadow(Color(0x66000000), 10f, 26f)),
     tabInk = Color(0xFFAAB6D3),
-    tabOnFill = Color(0x382455F5),
+    tabOnFill = DesignTokens.Light.accent.copy(alpha = 0.22f),
     tabOnInk = Color(0xFFDBE5FF),
     rule = Color(0x17FFFFFF),
     strong = Color(0xFFFFFFFF),
-    cardInk = Color(0xFFF4F7FF),
-    muted = Color(0xFF9AA7C4),
+    cardInk = DarkColors.ink,
+    muted = DarkColors.inkSecondary,
     noteIcon = Color(0xFF7D8CAE),
     okFill = Color(0x2422C55E),
-    okIcon = Color(0xFF4ADE80),
+    okIcon = DesignTokens.Dark.success,
     alertFill = Color(0x1FEF4444),
-    alertIcon = Color(0xFFFCA5A5),
+    alertIcon = DesignTokens.Dark.danger,
 )
 
 object Home {
@@ -242,6 +242,7 @@ val InstrumentSans: FontFamily = PillionFont
 
 /** The home screen's type, from the same rules (sizes in sp = the design's px). */
 object HomeType {
+    /** Zero negative tracking everywhere so Devanagari headline bars stay unbroken. */
     private fun sans(size: Float, weight: FontWeight, lineHeight: Float? = null, tracking: Float = 0f) = TextStyle(
         fontFamily = InstrumentSans,
         fontSize = size.sp,
@@ -250,36 +251,20 @@ object HomeType {
         letterSpacing = tracking.em,
     )
 
-    /** `.phone.premium .brand`: 26, sans-serif, bold, -0.02em. */
-    val brand = sans(26f, FontWeight.Bold, tracking = -0.02f)
-    /** `.phone.premium .hello`: 36 / 1.1, sans-serif, bold, -0.025em. */
-    val hello = sans(36f, FontWeight.Bold, lineHeight = 39.6f, tracking = -0.025f)
-    /** `.refined .sub`: 15. */
+    val brand = sans(26f, FontWeight.Bold)
+    val hello = sans(36f, FontWeight.Bold, lineHeight = 39.6f)
     val sub = sans(15f, FontWeight.Normal)
-    /** `.polish .fixchip`: 13, 600. */
     val fix = sans(13f, FontWeight.SemiBold)
-    /** `.refined .sos.pill`: 15, 700, 0.06em. */
     val sos = sans(15f, FontWeight.Bold, tracking = 0.06f)
-    /** `.refined .glasscard .chip`: 13, 700, 0.08em, upper case. */
     val label = sans(13f, FontWeight.Bold, tracking = 0.08f)
-    /** `.refined .glasscard .oname`: 32 / 1.1, 700, -0.02em. */
-    val name = sans(32f, FontWeight.Bold, lineHeight = 35.2f, tracking = -0.02f)
-    /** `.refined .glasscard .meta`: 16, 500. */
+    val name = sans(32f, FontWeight.Bold, lineHeight = 35.2f)
     val meta = sans(16f, FontWeight.Medium)
-    /** `.polish.c8card .glasscard .note`: 15 / 1.4. */
     val note = sans(15f, FontWeight.Normal, lineHeight = 21f)
-    /** `.polish.c8card .glasscard .soft` / `.link`: 16, 600, -0.005em. */
-    val button = sans(16f, FontWeight.SemiBold, tracking = -0.005f)
-    /** `.refined .glasscard .hint`: 14 / 1.45. */
+    val button = sans(16f, FontWeight.SemiBold)
     val hint = sans(14f, FontWeight.Normal, lineHeight = 20.3f)
-    /** `.polish .start.big`: 19, 600, -0.005em. */
-    val start = sans(19f, FontWeight.SemiBold, tracking = -0.005f)
-    /** `.refined .tab`: 14, 600, -0.005em. */
-    val tab = sans(14f, FontWeight.SemiBold, tracking = -0.005f)
-    /** Ride done `.dur b`: 30 / 1.1, 700, -0.02em. */
-    val duration = sans(30f, FontWeight.Bold, lineHeight = 33f, tracking = -0.02f)
-    /** Ride done `.r .v` and `.rsafe .grow b`: 16, 600. */
+    val start = sans(19f, FontWeight.SemiBold)
+    val tab = sans(14f, FontWeight.SemiBold)
+    val duration = sans(30f, FontWeight.Bold, lineHeight = 33f)
     val value = sans(16f, FontWeight.SemiBold)
-    /** Ride done `.rsafe .grow small`: 14. */
     val small = sans(14f, FontWeight.Normal)
 }

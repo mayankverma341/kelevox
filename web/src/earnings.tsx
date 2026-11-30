@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { ChevronDown, ChevronUp, Clock3, Wallet } from 'lucide-react';
+import { ChevronDown, ChevronUp, Clock3, Plus, Wallet } from 'lucide-react';
 import { DAY_MS, INDIA_TIME_ZONE, earningSummary, money, parsePayout, tripDisplay, type Trip } from './data';
 
 const VISIBLE_TRIPS = 3;
@@ -56,8 +56,34 @@ export function Earnings({ trips, updatePayout }: { trips: Trip[]; updatePayout(
     return <li key={index}>
       <div className="trip-row">
         <div><strong>{info.title}</strong>{info.address && <p className="trip-address">{info.address}</p>}<p>{trip.startedAt ? clock.formatRange(trip.startedAt, trip.endedAt) : clock.format(trip.endedAt)}{trip.sample && ' · Sample delivery'}</p></div>
-        <div className="trip-money"><strong>{trip.payout == null ? 'Payout not recorded' : money(trip.payout)}</strong>
-          {!trip.sample && editing !== index && <button type="button" className="button quiet payout-edit" id={'edit-payout-' + index} onClick={() => { setEditing(index); setPayoutError(''); }}>{trip.payout == null ? 'Add payout' : 'Edit payout'}</button>}</div>
+        <div className="trip-money">
+          {trip.payout == null ? (
+            !trip.sample && editing !== index && (
+              <button
+                type="button"
+                className="payout-chip"
+                id={'edit-payout-' + index}
+                onClick={() => { setEditing(index); setPayoutError(''); }}
+              >
+                <Plus size={13} />₹ Payout
+              </button>
+            )
+          ) : (
+            <>
+              <strong>{money(trip.payout)}</strong>
+              {!trip.sample && editing !== index && (
+                <button
+                  type="button"
+                  className="button quiet payout-edit"
+                  id={'edit-payout-' + index}
+                  onClick={() => { setEditing(index); setPayoutError(''); }}
+                >
+                  Edit
+                </button>
+              )}
+            </>
+          )}
+        </div>
       </div>
       {editing === index && <form className="payout-form" noValidate onSubmit={event => void savePayout(event, index)}>
         <label>Payout in rupees<input autoFocus name="payout" type="number" inputMode="numeric" min="0" max="999999" step="1" defaultValue={trip.payout ?? ''} required aria-invalid={!!payoutError} aria-describedby={payoutError ? 'payout-error' : undefined} /></label>
@@ -80,12 +106,20 @@ export function Earnings({ trips, updatePayout }: { trips: Trip[]; updatePayout(
           <small>{item === today ? 'Today' : item.day}</small>
         </button>)}
       </div>
-      <div className="metrics"><div><span>Yesterday</span><strong>{money(summary.yesterday_full_day.earned_rupees)}</strong></div><div><span>Vs. yesterday by now</span><strong className={paceDelta > 0 ? 'pace-ahead' : paceDelta < 0 ? 'pace-behind' : undefined}>{paceDelta > 0 ? `+${money(paceDelta)}` : money(paceDelta)}</strong></div></div>
+      <div className="metrics">
+        <div><span>Yesterday</span><strong>{money(summary.yesterday_full_day.earned_rupees)}</strong></div>
+        <div>
+          <span>Pace</span>
+          <strong className={'pace-pill ' + (paceDelta > 0 ? 'pace-ahead' : paceDelta < 0 ? 'pace-behind' : '')}>
+            {paceDelta > 0 ? `▲ +${money(paceDelta)} vs yest.` : paceDelta < 0 ? `▼ ${money(paceDelta)} vs yest.` : 'On pace vs yest.'}
+          </strong>
+        </div>
+      </div>
     </section>
     <section className="panel stats" aria-labelledby="delivery-history">
       <div className="panel-title"><div className="section-icon"><Clock3 size={21} /></div><h2 id="delivery-history">Delivery history</h2></div>
-      <div className="history-heading" aria-live="polite"><div><h3>{dayName}</h3><p>{deliveryCount(day.trips)}{missing > 0 && ` · ${missing} ${missing === 1 ? 'payout' : 'payouts'} missing`}</p></div><strong>{money(day.earned_rupees)}</strong></div>
-      {history.length === 0 ? <p className="empty">No completed deliveries on this day.</p> : <>
+      <div className="history-heading" aria-live="polite"><div><h3>{dayName}</h3><p>{deliveryCount(day.trips)}{missing > 0 && ` · ${missing} missing`}</p></div><strong>{money(day.earned_rupees)}</strong></div>
+      {history.length === 0 ? <p className="empty">No trips</p> : <>
         <ul className="trip-history" role="list">
           {(showAll ? history : visibleHistory).map(renderTrip)}
         </ul>

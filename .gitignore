@@ -4,6 +4,7 @@ docs/DEMO_SCRIPT.md
 docs/SUBMISSION.md
 docs/RELEASE_CHECKLIST.md
 *.apk.sha256
+premium-audit.json
 
 # Secrets — never commit
 .env

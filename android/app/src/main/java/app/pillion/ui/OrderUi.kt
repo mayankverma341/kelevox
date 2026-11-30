@@ -4,6 +4,7 @@ import android.graphics.BitmapFactory
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -17,9 +18,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -69,14 +73,41 @@ fun ActiveOrderCard(
     locatingDrop: Boolean,
     onScanScreenshot: () -> Unit,
     onScanCamera: () -> Unit,
+    onAddDelivery: () -> Unit = {},
     onUseDemo: () -> Unit,
     setAside: Order?,
     onRestore: () -> Unit,
     onTrySample: () -> Unit,
+    queueHasRealOrder: Boolean = !order.isDemo,
 ) {
     val colors = Pillion.colors
+    var menuOpen by remember { mutableStateOf(false) }
     PillionCard {
-        Tag(text = orderLabel(order), modifier = Modifier.semantics { heading() })
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Tag(text = orderLabel(order), modifier = Modifier.semantics { heading() })
+            Box {
+                IconButton(onClick = { menuOpen = true }) {
+                    Icon(painterResource(R.drawable.ic_expand_more), contentDescription = stringResource(R.string.order_more_options), tint = colors.ink)
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    if (!order.isDemo) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.order_use_demo)) },
+                            onClick = { menuOpen = false; onUseDemo() },
+                        )
+                    } else if (setAside != null) {
+                        DropdownMenuItem(
+                            text = { Text(backToOrderLabel(setAside)) },
+                            onClick = { menuOpen = false; onRestore() },
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.order_try_sample)) },
+                        onClick = { menuOpen = false; onTrySample() },
+                    )
+                }
+            }
+        }
         if (order.customerName.isNotBlank()) {
             Text(order.customerName, style = MaterialTheme.typography.titleLarge, color = colors.ink)
         }
@@ -109,14 +140,16 @@ fun ActiveOrderCard(
         ) {
             PillButton(stringResource(R.string.order_scan_gallery), onScanScreenshot, icon = R.drawable.ic_photo_library, container = colors.surfaceHigh, content = colors.ink, minHeight = 48.dp)
             PillButton(stringResource(R.string.order_scan_camera), onScanCamera, icon = R.drawable.ic_photo_camera, container = colors.surfaceHigh, content = colors.ink, minHeight = 48.dp)
-            if (!order.isDemo) {
-                TextButton(onClick = onUseDemo, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.order_use_demo)) }
-            } else if (setAside != null) {
+            PillButton(stringResource(R.string.queue_add), onAddDelivery, container = colors.surfaceHigh, content = colors.ink, minHeight = 48.dp)
+            if (order.isDemo && setAside != null) {
                 TextButton(onClick = onRestore, modifier = Modifier.heightIn(min = 48.dp)) { Text(backToOrderLabel(setAside)) }
+            } else if (!queueHasRealOrder) {
+                TextButton(onClick = onTrySample, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.order_try_sample)) }
             }
-            TextButton(onClick = onTrySample, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.order_try_sample)) }
         }
-        Text(stringResource(R.string.order_share_hint), style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary)
+        if (!queueHasRealOrder) {
+            Text(stringResource(R.string.order_share_hint), style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary)
+        }
     }
 }
 

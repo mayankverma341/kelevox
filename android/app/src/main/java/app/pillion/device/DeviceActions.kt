@@ -51,6 +51,7 @@ class DeviceActions(
     private val lastRiderTurn: () -> Pair<String, Long>? = { null },
     private val navigate: suspend (String) -> JSONObject = { throw NavigationUnavailable("navigation_unavailable") },
     private val updateDrop: (Order, DropLocation.Found, String) -> Unit = { _, _, _ -> },
+    private val completeDelivery: suspend () -> JSONObject = { throw DeviceActionException("no_active_order") },
 ) {
     private val appContext = context.applicationContext
     private val location = RiderLocation(appContext)
@@ -65,6 +66,7 @@ class DeviceActions(
                 "location" -> location()
                 "order" -> order()
                 "deliveries" -> deliveries()
+                "complete_delivery" -> completeDelivery()
                 "save_delivery_point" -> saveDeliveryPoint(request.optJSONObject("args"))
                 "navigation" -> navigate(request.optJSONObject("args")?.optString("action").orEmpty())
                 "earnings" -> withContext(Dispatchers.IO) { earnings.summary() }

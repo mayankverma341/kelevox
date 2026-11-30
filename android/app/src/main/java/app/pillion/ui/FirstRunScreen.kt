@@ -2,6 +2,7 @@ package app.pillion.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,6 +13,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -36,6 +39,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pillion.R
+import app.pillion.data.VoiceLanguage
 import app.pillion.pillion
 import app.pillion.safety.EmergencyContacts
 import app.pillion.ui.components.GlassGlobe
@@ -54,8 +58,10 @@ import app.pillion.ui.theme.Targets
 fun FirstRunRoute(onDone: () -> Unit) {
     val context = LocalContext.current
     val store = context.pillion.contacts
+    val prefs = context.pillion.uiPrefs
     val contacts by store.contacts.collectAsStateWithLifecycle()
     val savedName by store.riderName.collectAsStateWithLifecycle()
+    val voiceLanguage by prefs.voiceLanguage.collectAsStateWithLifecycle()
     var name by rememberSaveable { mutableStateOf(savedName) }
     var message by rememberSaveable { mutableStateOf<Int?>(null) }
     val picker = rememberContactPicker(store) { message = it }
@@ -92,6 +98,22 @@ fun FirstRunRoute(onDone: () -> Unit) {
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
                 modifier = Modifier.fillMaxWidth().padding(top = Space.s),
             )
+            Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                Text(stringResource(R.string.first_run_language), style = MaterialTheme.typography.labelLarge, color = colors.inkSecondary)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                    VoiceLanguage.entries.forEach { language ->
+                        FilterChip(
+                            selected = language == voiceLanguage,
+                            onClick = { prefs.setVoiceLanguage(language) },
+                            label = { Text(language.label) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = colors.accent,
+                                selectedLabelColor = colors.onAccent,
+                            ),
+                        )
+                    }
+                }
+            }
 
             contacts.forEach { contact ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {

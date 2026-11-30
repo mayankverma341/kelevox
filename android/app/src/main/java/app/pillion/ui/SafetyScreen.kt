@@ -9,16 +9,21 @@ import android.provider.ContactsContract
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,9 +34,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -96,35 +104,50 @@ fun SafetyRoute(onBack: () -> Unit, onOpenSettings: () -> Unit, viewModel: Safet
             verticalArrangement = Arrangement.spacedBy(Space.m),
         ) {
             SectionTitle(stringResource(R.string.safety_contacts_title))
-            Text(stringResource(R.string.safety_contacts_body), style = MaterialTheme.typography.bodyMedium, color = colors.inkSecondary)
-            if (contacts.isNotEmpty()) {
-                PillionCard {
-                    contacts.forEachIndexed { index, contact ->
-                        if (index > 0) HorizontalDivider(color = colors.hairline)
-                        ContactRow(
-                            contact = contact,
-                            first = index == 0,
-                            canMoveUp = index > 0,
-                            canMoveDown = index < contacts.lastIndex,
-                            onMove = { by -> store.move(index, by) },
-                            onRemove = { store.remove(index) },
-                        )
+            PillionCard {
+                (0 until EmergencyContacts.MAX).forEach { slotIndex ->
+                    if (slotIndex > 0) HorizontalDivider(color = colors.hairline)
+                    val slotLabel = if (slotIndex == 0) {
+                        stringResource(R.string.safety_slot_primary)
+                    } else {
+                        stringResource(R.string.safety_slot_backup, slotIndex + 1)
+                    }
+                    val contact = contacts.getOrNull(slotIndex)
+                    if (contact != null) {
+                        Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                            Tag(slotLabel)
+                            ContactRow(
+                                contact = contact,
+                                first = slotIndex == 0,
+                                canMoveUp = slotIndex > 0,
+                                canMoveDown = slotIndex < contacts.lastIndex,
+                                onMove = { by -> store.move(slotIndex, by) },
+                                onRemove = { store.remove(slotIndex) },
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 52.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(role = Role.Button) {
+                                    message = null
+                                    picker()
+                                }
+                                .padding(vertical = Space.xs),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(slotLabel, style = MaterialTheme.typography.titleSmall, color = colors.inkSecondary)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                                Icon(painterResource(R.drawable.ic_person_add), contentDescription = null, tint = colors.accent, modifier = Modifier.size(18.dp))
+                                Text(stringResource(R.string.safety_slot_empty), style = MaterialTheme.typography.labelLarge, color = colors.accent)
+                            }
+                        }
                     }
                 }
             }
-            PillButton(
-                text = stringResource(if (contacts.size < EmergencyContacts.MAX) R.string.safety_add_contact else R.string.safety_contacts_full),
-                onClick = {
-                    message = null
-                    picker()
-                },
-                icon = R.drawable.ic_person_add,
-                container = colors.accent,
-                content = colors.onAccent,
-                enabled = contacts.size < EmergencyContacts.MAX,
-                minHeight = 56.dp,
-                modifier = Modifier.fillMaxWidth(),
-            )
             message?.let {
                 Text(
                     stringResource(it),

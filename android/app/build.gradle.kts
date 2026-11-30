@@ -105,6 +105,17 @@ android {
     }
 }
 
+val verifyDesignTokens by tasks.registering(Exec::class) {
+    val script = rootProject.file("../scripts/sync-tokens.mjs")
+    onlyIf { script.exists() }
+    workingDir = rootProject.projectDir.parentFile
+    commandLine("node", script.absolutePath, "--check")
+}
+
+tasks.named("preBuild") {
+    dependsOn(verifyDesignTokens)
+}
+
 dependencies {
     implementation("com.google.android.libraries.navigation:navigation:7.9.1")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")

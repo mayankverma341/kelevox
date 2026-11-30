@@ -31,7 +31,7 @@ Kelevox is a rider tool. The Android Compose screens inherit the owner's Pillion
 
 ## Colors
 
-`Color.kt` supplies Android's midnight-navy dark canvas, cool porcelain light surfaces, elevated cards, and cobalt/periwinkle action colors. `Home.kt` uses those roles for Home, and `web/src/styles.css` maps the same canvas, panel, control, and edge colors. Light theme pairs `#f4f6fc` surfaces with `#2455f5` brand cobalt, while dark theme pairs `#0c101b` surfaces with `#8ba6ff` periwinkle highlights. Reserve red for safety actions and signals.
+`design/tokens.json` is the single source of truth, synced by `scripts/sync-tokens.mjs` into `web/src/tokens.css` and `android/app/src/main/java/app/pillion/ui/theme/DesignTokens.kt`. `Color.kt` and `Home.kt` derive light porcelain (`#f4f6fc`) and dark midnight-navy (`#0c101b`) roles plus `#2455f5`/`#8ba6ff` brand accents from `DesignTokens`. Reserve `#d92d20` for SOS and critical safety alerts.
 
 ## Typography
 

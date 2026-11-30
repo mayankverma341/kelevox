@@ -100,8 +100,11 @@
     </plurals>
     <string name="summary_order">Order</string>
     <string name="summary_earned">Earned</string>
-    <string name="summary_no_earning">No earning was entered for this order (optional on the order card).</string>
-    <string name="summary_demo_note">Demo order: the earning is its sample payout.</string>
+    <string name="summary_no_earning">No payout logged.</string>
+    <string name="summary_add_payout">+ Add ₹</string>
+    <string name="summary_payout_hint">Enter ₹</string>
+    <string name="summary_delivered_next">Delivered · Next stop</string>
+    <string name="summary_demo_note">Sample delivery payout.</string>
     <string name="summary_safety">Safety</string>
     <string name="summary_no_events">No safety events on this ride.</string>
     <plurals name="summary_event_count">
@@ -180,8 +183,9 @@
 
     <!-- First run -->
     <string name="first_run_title">Namaste, I\'m Kelevox</string>
-    <string name="first_run_body">Your hands-free riding co-pilot.</string>
+    <string name="first_run_body">Hands-free riding co-pilot.</string>
     <string name="first_run_name">Your name (for greetings &amp; SOS)</string>
+    <string name="first_run_language">Voice language</string>
     <string name="first_run_add_contact">Add an emergency contact</string>
     <string name="first_run_add_another">Add another contact</string>
     <string name="first_run_contact_added">%1$s will get your SOS</string>
@@ -195,20 +199,20 @@
     <string name="transcript_empty">Tap Start Ride and talk in Hindi, English or Hinglish.</string>
     <string name="interrupted">interrupted</string>
 
-    <string name="mic_rationale_title">Kelevox needs your microphone</string>
-    <string name="mic_rationale_body">Kelevox listens only during an active ride so you can talk to it without touching the phone.</string>
+    <string name="mic_rationale_title">Microphone needed</string>
+    <string name="mic_rationale_body">Needed for hands-free voice during rides.</string>
     <string name="mic_allow">Allow microphone</string>
-    <string name="mic_denied_title">Microphone access is off</string>
-    <string name="mic_denied_body">Kelevox can\'t hear you without it. Turn on Microphone in the app settings.</string>
+    <string name="mic_denied_title">Microphone is off</string>
+    <string name="mic_denied_body">Turn on Microphone in Settings to use voice.</string>
     <string name="open_settings">Open settings</string>
     <string name="dismiss">Dismiss</string>
 
-    <string name="permission_location_title">Location is off for Kelevox</string>
-    <string name="permission_location_body">Kelevox needs your location for the next-drop ETA and nearby places.</string>
+    <string name="permission_location_title">Location is off</string>
+    <string name="permission_location_body">Allow Location for live ETAs and nearby places.</string>
     <string name="permission_sms_title">SMS permission is off</string>
-    <string name="permission_sms_body">Kelevox needs it to text your customer after you say yes.</string>
+    <string name="permission_sms_body">Allow SMS to message customers by voice.</string>
     <string name="permission_call_title">Phone permission is off</string>
-    <string name="permission_call_body">Kelevox needs it to call your customer after you say yes, and to go quiet during calls.</string>
+    <string name="permission_call_body">Allow Phone to call customers and pause during calls.</string>
     <string name="permission_allow">Allow</string>
 
     <string name="test_order_title">Demo order: test number</string>
@@ -297,7 +301,9 @@
     <string name="back">Back</string>
     <string name="safety_title">Safety</string>
     <string name="safety_contacts_title">Emergency contacts</string>
-    <string name="safety_contacts_body">Up to 3. If Kelevox detects a crash and you don\'t answer, or you ask for help, they get an SMS with your location. Stored only on this phone.</string>
+    <string name="safety_slot_primary">1. Primary</string>
+    <string name="safety_slot_backup">%1$d. Backup</string>
+    <string name="safety_slot_empty">+ Add contact</string>
     <string name="safety_add_contact">Add from contacts</string>
     <string name="safety_contacts_full">3 contacts is the maximum.</string>
     <string name="safety_contact_exists">That number is already on the list.</string>
@@ -306,6 +312,24 @@
     <string name="move_up_description">Move %1$s up</string>
     <string name="move_down_description">Move %1$s down</string>
     <string name="remove_description">Remove %1$s</string>
+
+    <!-- Delivery queue -->
+    <string name="queue_title">Delivery queue</string>
+    <plurals name="queue_pending_count">
+        <item quantity="one">%d pending</item>
+        <item quantity="other">%d pending</item>
+    </plurals>
+    <string name="queue_open">Open queue</string>
+    <string name="queue_hide">Hide queue</string>
+    <string name="queue_add">+ Add</string>
+    <string name="queue_add_delivery">Add delivery</string>
+    <string name="queue_edit">Edit</string>
+    <string name="queue_current">Current</string>
+    <string name="queue_select">Select</string>
+    <string name="queue_move_up">Up</string>
+    <string name="queue_move_down">Down</string>
+    <string name="queue_remove">Remove</string>
+    <string name="queue_demo_item">Demo delivery · Laxmi Nagar</string>
 
     <!-- Order scan: customer details from the delivery app's order screen. -->
     <string name="order_current">Current order</string>
@@ -331,7 +355,7 @@
     <string name="order_use_demo">Use demo order</string>
     <string name="order_back_to">Back to %1$s’s order</string>
     <string name="order_back_to_scanned">Back to my scanned order</string>
-    <string name="order_share_hint">Or share a screenshot of the order to Kelevox from your delivery app.</string>
+    <string name="order_share_hint">Share a screenshot from your delivery app anytime.</string>
     <string name="order_stop_to_scan_title">Stop the bike to scan</string>
     <string name="order_stop_to_scan_body">Scanning needs you to look at the screen. Scan once you\'ve stopped.</string>
     <string name="order_reading">Reading the order…</string>
@@ -352,7 +376,7 @@
     <string name="order_field_earning">Earning ₹ (optional)</string>
     <string name="order_check_this">Check this</string>
     <string name="order_type_missing">Not found on the screen: type it in</string>
-    <string name="order_masked_note">The delivery app masks this number (%1$s). Type it if you have it, or call from the delivery app.</string>
+    <string name="order_masked_note">Number masked (%1$s) — call from the delivery app.</string>
     <string name="order_call_button_note">No number on the screen, only a Call button: the delivery app calls through its own line.</string>
     <string name="order_pick_number">Numbers on the screen. Tap the customer\'s:</string>
     <string name="order_role_customer">customer</string>

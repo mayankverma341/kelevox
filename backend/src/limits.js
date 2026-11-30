@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
 import { config } from './config.js';
+import { defaultStateStore } from './stateStore.js';
 
 // What keeps a public backend from spending the Agora / Sarvam / maps accounts without limit:
 // the release app's key (a speed bump: it can be pulled out of the APK), rate limits per IP,
@@ -59,12 +60,12 @@ const startsPerDevice = rateLimiter({ max: config.limits.startsPer10Min, windowM
 const IST_OFFSET = 5.5 * 3600_000;
 const DAY_MS = 24 * 3600_000;
 const usageDayStart = (now = Date.now()) => Math.floor((now + IST_OFFSET) / DAY_MS) * DAY_MS - IST_OFFSET;
-let usage = { day: usageDayStart(), rides: 0, agentMs: 0 };
+let usage = defaultStateStore.loadUsage(usageDayStart());
 const liveAgents = new Map(); // agent id → start time, for minutes not yet counted
 
 function currentUsage() {
   const day = usageDayStart();
-  if (usage.day !== day) usage = { day, rides: 0, agentMs: 0 };
+  if (usage.day !== day) usage = defaultStateStore.loadUsage(day);
   return usage;
 }
 
@@ -101,13 +102,17 @@ export function reserveRideStart(req, activeRides) {
   if (refusal) return { refusal };
   const day = currentUsage();
   day.rides++;
+  defaultStateStore.saveUsage(day);
   startingRides++;
   let settled = false;
   return { finish(success) {
     if (settled) return;
     settled = true;
     startingRides--;
-    if (!success) day.rides--;
+    if (!success) {
+      day.rides--;
+      defaultStateStore.saveUsage(day);
+    }
   } };
 }
 
@@ -122,6 +127,7 @@ export function agentStopped(agentId, stoppedAt = Date.now()) {
   liveAgents.delete(agentId);
   const day = currentUsage();
   day.agentMs += Math.max(0, Math.min(stoppedAt, Date.now()) - Math.max(since, day.day));
+  defaultStateStore.saveUsage(day);
 }
 
 export const usageToday = () => ({

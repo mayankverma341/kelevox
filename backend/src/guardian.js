@@ -1,17 +1,16 @@
 import { randomInt } from 'node:crypto';
 import agoraToken from 'agora-token';
 import { config } from './config.js';
+import { defaultStateStore } from './stateStore.js';
 
 const { RtcRole, RtcTokenBuilder } = agoraToken; // CommonJS package: no named ESM exports
 
 /**
  * Live Guardian links: an SOS SMS carries PUBLIC_BASE_URL/g/<token>, and whoever opens it hears
- * the rider, talks to them and sees their live location. The phone makes the token (so the SMS
- * never waits for this server) and registers it here with the ride's secret. A link exposes only
- * the rider's name, their location and their audio (an RTC-only token: no RTM, so no transcripts).
- * In memory only: links die with this process. Logs carry a token prefix and events, nothing else.
+ * the rider, talks to them and sees their live location. Links are mirrored to SQLite when
+ * enabled so process restarts preserve unexpired links for their 2-hour TTL.
  */
-const links = new Map();
+const links = new Map(defaultStateStore.loadGuardianLinks().map((link) => [link.token, link]));
 
 const LINK_TTL_MS = 2 * 60 * 60 * 1000;
 const MAX_LINKS_PER_RIDE = 3;
@@ -33,7 +32,7 @@ export function registerLink(ride, { token, name }) {
   if (links.has(token)) return links.get(token).rideToken === ride.token ? null : 'bad_token';
   const count = [...links.values()].filter((link) => link.rideToken === ride.token).length;
   if (count >= MAX_LINKS_PER_RIDE) return 'too_many_links';
-  links.set(token, {
+  const link = {
     token,
     rideToken: ride.token,
     channel: ride.channel,
@@ -44,7 +43,9 @@ export function registerLink(ride, { token, name }) {
     lastPostAt: Date.now(),
     riderOkAt: null, // the rider tapped I'M OK NOW: location sharing stopped
     joins: [],
-  });
+  };
+  links.set(token, link);
+  defaultStateStore.saveGuardianLink(link);
   console.log(`[guardian] link ${shortId(token)} registered (expires in 2 h)`);
   return null;
 }
@@ -58,12 +59,16 @@ export function updateLocation(ride, { lat, lng, accuracyM, ageMs }, token) {
     if (!link.location || at >= link.location.at) {
       link.location = { lat, lng, accuracyM: Number.isFinite(accuracyM) ? Math.round(accuracyM) : null, at };
     }
+    defaultStateStore.saveGuardianLink(link);
   }
 }
 
 /** The phone is still there, even without a new fix. */
 export function touchLinks(ride, token) {
-  for (const link of liveLinksOf(ride, token)) link.lastPostAt = Date.now();
+  for (const link of liveLinksOf(ride, token)) {
+    link.lastPostAt = Date.now();
+    defaultStateStore.saveGuardianLink(link);
+  }
 }
 
 /** I'M OK NOW: the pages say so and keep the last location; no more updates. */
@@ -73,6 +78,7 @@ export function riderIsOk(ride, token) {
   }
   for (const link of liveLinksOf(ride, token)) {
     link.riderOkAt = Date.now();
+    defaultStateStore.saveGuardianLink(link);
     console.log(`[guardian] link ${shortId(link.token)}: rider is OK, sharing stopped`);
   }
 }
@@ -85,6 +91,7 @@ export function linkFor(token) {
   if (!link) return undefined;
   if (Date.now() >= link.expiresAt) {
     links.delete(link.token);
+    defaultStateStore.deleteGuardianLink(link.token);
     return undefined;
   }
   return link;
@@ -128,5 +135,10 @@ function liveLinksOf(ride, token) {
 }
 
 function sweep() {
-  for (const link of links.values()) if (Date.now() >= link.expiresAt) links.delete(link.token);
+  for (const link of links.values()) {
+    if (Date.now() >= link.expiresAt) {
+      links.delete(link.token);
+      defaultStateStore.deleteGuardianLink(link.token);
+    }
+  }
 }

@@ -44,8 +44,18 @@ class EarningsDb(context: Context) : SQLiteOpenHelper(context.applicationContext
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
 
-    fun addLiveTrip(startedAt: Long, endedAt: Long, area: String, earnedRupees: Int, demo: Boolean) {
+    fun addLiveTrip(startedAt: Long, endedAt: Long, area: String, earnedRupees: Int, demo: Boolean): Long =
         writableDatabase.insertOrThrow("trips", null, trip(startedAt, endedAt, area, earnedRupees, source = if (demo) "demo" else "live"))
+
+    /** Updates a recorded live/demo trip's payout in rupees from the Ride Done inline entry. */
+    fun updateTripPayout(id: Long, earnedRupees: Int) {
+        if (id <= 0L) return
+        writableDatabase.update(
+            "trips",
+            ContentValues().apply { put("earned_rupees", earnedRupees.coerceAtLeast(0)) },
+            "id = ?",
+            arrayOf(id.toString()),
+        )
     }
 
     /** A real safety event (crash detected, SOS sent…), next to the seeded past alerts. Returns its id. */

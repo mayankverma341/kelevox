@@ -64,6 +64,12 @@ export function toolDefinitions(platform = 'android') {
     ),
     tool('getPendingDeliveries', 'Count the queued deliveries and read the next few stops in their saved order.'),
     tool('getActiveDelivery', 'Read the name on the current delivery. Use when asked who the current customer is or who the rider is delivering to.'),
+    tool(
+      'completeActiveDelivery',
+      'Mark the current active delivery as delivered, log its trip to earnings, and advance to the next queued stop without ending the voice ride.',
+      {},
+      10_000,
+    ),
     tool('getCurrentTime', 'Get the current date, weekday, month, year and clock time in India. Use for calendar and time questions.'),
     tool('getCurrentLocation', 'Get the rider’s current or last known location and its accuracy. Use for where am I or exact location, never answer with an ETA.', {}, 18_000),
     tool(
@@ -179,6 +185,18 @@ const handlers = {
     const name = String(order.customer_name ?? '').trim();
     if (!name) throw new ToolError(409, 'customer_name_unavailable');
     return { body: { customer_name: name }, line: null };
+  },
+
+  async completeActiveDelivery(ctx) {
+    const body = await askPhone(ctx.ride, 'complete_delivery', {}, 8000);
+    const completed = String(body.completed_name ?? '').trim();
+    const next = String(body.next_customer ?? '').trim();
+    return {
+      body,
+      line: completed
+        ? next ? `Delivered · Next: ${next}` : `Delivered (${completed})`
+        : 'Delivery completed',
+    };
   },
 
   async getCurrentTime() {

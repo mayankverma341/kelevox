@@ -1,6 +1,7 @@
 package app.pillion.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,16 +13,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -31,14 +37,18 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.pillion.R
+import app.pillion.ui.components.PillButton
 import app.pillion.ui.components.drawBackgroundLayers
 import app.pillion.ui.theme.Home
 import app.pillion.ui.theme.HomeType
+import app.pillion.ui.theme.Pillion
 import java.text.DateFormat
 import java.util.Date
 
@@ -54,9 +64,13 @@ fun RideDoneScreen(
     sosEnabled: Boolean,
     onSos: () -> Unit,
     onDone: () -> Unit,
+    onNextStop: () -> Unit = onDone,
+    onSavePayout: (Int) -> Unit = {},
     onOpenSettings: () -> Unit,
 ) {
     val c = Home.colors
+    var editingPayout by rememberSaveable { mutableStateOf(false) }
+    var payoutInput by rememberSaveable(summary.endedAt) { mutableStateOf("") }
     val minutes = ((summary.endedAt - summary.startedAt) / 60_000).toInt()
     val time = DateFormat.getTimeInstance(DateFormat.SHORT)
     // The glows sit relative to the summary card; the safety card's Android 12+ backdrop needs them too.
@@ -109,9 +123,58 @@ fun RideDoneScreen(
                         stringResource(R.string.summary_order),
                         listOf(order.customerName, order.dropArea).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { "—" },
                     )
-                    SummaryRow(stringResource(R.string.summary_earned), rupees(order.payoutRupees))
+                    if (order.payoutRupees == 0 && !order.isDemo) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .ruleBelow(c.rule)
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(stringResource(R.string.summary_earned), style = HomeType.sub, color = c.muted)
+                            Text(
+                                stringResource(R.string.summary_add_payout),
+                                style = HomeType.button,
+                                color = c.link,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(Pillion.colors.chipFill)
+                                    .clickable(role = Role.Button) { editingPayout = !editingPayout }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                    } else {
+                        SummaryRow(stringResource(R.string.summary_earned), rupees(order.payoutRupees))
+                    }
                 }
-                if (order.payoutRupees == 0 && !order.isDemo) SummaryNote(stringResource(R.string.summary_no_earning))
+                if (editingPayout && order.payoutRupees == 0 && !order.isDemo) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = payoutInput,
+                            onValueChange = { text -> payoutInput = text.filter { it.isDigit() }.take(6) },
+                            label = { Text(stringResource(R.string.summary_payout_hint)) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f),
+                        )
+                        PillButton(
+                            text = stringResource(R.string.save),
+                            onClick = {
+                                val parsed = payoutInput.toIntOrNull() ?: return@PillButton
+                                onSavePayout(parsed)
+                                editingPayout = false
+                            },
+                            enabled = payoutInput.toIntOrNull() != null,
+                            minHeight = 48.dp,
+                        )
+                    }
+                }
+                if (order.payoutRupees == 0 && !order.isDemo && !editingPayout) SummaryNote(stringResource(R.string.summary_no_earning))
                 if (order.isDemo) SummaryNote(stringResource(R.string.summary_demo_note))
             }
 
@@ -145,7 +208,14 @@ fun RideDoneScreen(
                 events.reversed().forEach { SafetyEventRow(it, showNote = false) }
             }
         }
-        HomeActionSheet(R.drawable.ic_home_check, stringResource(R.string.done), onDone)
+        if (summary.hasNextStop) {
+            TextButton(onClick = onDone, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                Text(stringResource(R.string.done), color = c.sub)
+            }
+            HomeActionSheet(R.drawable.ic_home_bike, stringResource(R.string.summary_delivered_next), onNextStop)
+        } else {
+            HomeActionSheet(R.drawable.ic_home_check, stringResource(R.string.done), onDone)
+        }
     }
 }
 

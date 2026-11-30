@@ -81,7 +81,14 @@ data class RideUiState(
 }
 
 /** What the rider sees after End Ride: the ride is logged as one trip at the active order's payout. */
-data class TripSummary(val startedAt: Long, val endedAt: Long, val order: Order, val safetyEvents: List<EarningsDb.SafetyEvent>)
+data class TripSummary(
+    val startedAt: Long,
+    val endedAt: Long,
+    val order: Order,
+    val safetyEvents: List<EarningsDb.SafetyEvent>,
+    val tripId: Long = -1L,
+    val hasNextStop: Boolean = false,
+)
 
 internal data class DemoVoiceClock(val elapsedMs: Long = 0, val runningSince: Long? = null) {
     fun elapsedAt(now: Long): Long = elapsedMs + (runningSince?.let { now - it } ?: 0)
@@ -442,6 +449,18 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
         _tripSummary.value = null
     }
 
+    fun updateSummaryPayout(earnedRupees: Int) {
+        val current = _tripSummary.value ?: return
+        val amount = earnedRupees.coerceIn(0, 999_999)
+        _tripSummary.value = current.copy(order = current.order.copy(payoutRupees = amount))
+        if (current.tripId > 0L) {
+            viewModelScope.launch {
+                repository.updateTripPayout(current.tripId, amount)
+                refreshToday()
+            }
+        }
+    }
+
     private fun requestCaptions(lines: List<TranscriptLine>) {
         val current = ride ?: return
         val hinglish = current.language == VoiceLanguage.Hinglish.id
@@ -592,12 +611,20 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
         val endedAt = System.currentTimeMillis()
         val countedStart = demoDuration?.let { endedAt - it } ?: startedAt
         viewModelScope.launch {
-            val completed = demoDuration == 0L || runCatching { repository.recordTrip(countedStart, endedAt, order) }
-                .onFailure { Log.w(TAG, "Trip not recorded", it) }.isSuccess
+            val tripId = if (demoDuration == 0L) -1L else runCatching { repository.recordTrip(countedStart, endedAt, order) }
+                .onFailure { Log.w(TAG, "Trip not recorded", it) }.getOrDefault(-1L)
+            val completed = demoDuration == 0L || tripId > 0L
             if (completed) repository.orders.completeOrder(order)
             val events = withContext(Dispatchers.IO) { runCatching { db.safetyEvents(startedAt, endedAt + 1) }.getOrDefault(emptyList()) }
             val summaryOrder = if (!completed || demoDuration == 0L) order.copy(payoutRupees = 0) else order
-            _tripSummary.value = TripSummary(countedStart, endedAt, summaryOrder, events)
+            _tripSummary.value = TripSummary(
+                startedAt = countedStart,
+                endedAt = endedAt,
+                order = summaryOrder,
+                safetyEvents = events,
+                tripId = tripId,
+                hasNextStop = repository.orders.queue.value.isNotEmpty(),
+            )
             refreshToday()
             voice.setMicMuted(false)
             voiceCleanup?.join()
@@ -645,10 +672,10 @@ class RideViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun Throwable.toUserMessage(): String = when (this) {
-        is BackendException, is VoiceException -> message ?: "Pillion's voice couldn't connect."
+        is BackendException, is VoiceException -> message ?: "Kelevox's voice couldn't connect."
         is TimeoutCancellationException -> "Voice connection timed out."
-        is IOException -> "Can't reach the Pillion server."
-        else -> "Pillion's voice couldn't connect."
+        is IOException -> "Can't reach the Kelevox server."
+        else -> "Kelevox's voice couldn't connect."
     }
 
     private companion object {

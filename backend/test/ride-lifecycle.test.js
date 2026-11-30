@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { config } from '../src/config.js';
 import { linkFor, registerLink, riderIsOk, updateLocation } from '../src/guardian.js';
 import { agentStarted, agentStopped, clientIp, rateLimiter, reserveRideStart, usageToday } from '../src/limits.js';
 import { guidanceRoute, placesNear, reverseLocation } from '../src/maps/index.js';
 import { acceptCallEvent } from '../src/rides.js';
+import { createStateStore } from '../src/stateStore.js';
 
 test('ride slots and daily usage are reserved before provider start completes', () => {
   config.limits.maxConcurrentRides = 1;
@@ -96,4 +100,47 @@ test('Google mode supplies web instructions, reverse geocoding and human-readabl
   assert.equal(await reverseLocation(from), 'Delhi');
   assert.equal(await reverseLocation({ ...from, accuracy_m: 8 }), 'Test address, Delhi');
   assert.deepEqual(await placesNear(from, { category: 'bike_repair' }), []);
+});
+
+test('SQLite state store persists active Guardian links and daily usage counters across restarts', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'kelevox-state-'));
+  const dbPath = join(dir, 'state.db');
+  try {
+    const first = createStateStore(dbPath);
+    const now = 1_800_000_000_000;
+    first.saveGuardianLink({
+      token: 'x'.repeat(24),
+      rideToken: 'ride-1',
+      channel: 'chan-1',
+      riderUid: 100123,
+      name: 'Rahul',
+      expiresAt: now + 7_200_000,
+      location: { lat: 28.61, lng: 77.21, accuracyM: 10, at: now },
+      lastPostAt: now,
+      riderOkAt: null,
+    });
+    first.saveGuardianLink({
+      token: 'y'.repeat(24),
+      rideToken: 'ride-1',
+      channel: 'chan-1',
+      riderUid: 100123,
+      name: 'Expired',
+      expiresAt: now - 1000,
+      location: null,
+      lastPostAt: now - 2000,
+      riderOkAt: null,
+    });
+    first.saveUsage({ day: 1_799_990_000_000, rides: 7, agentMs: 120_000 });
+    first.close();
+
+    const reloaded = createStateStore(dbPath);
+    const links = reloaded.loadGuardianLinks(now);
+    assert.equal(links.length, 1);
+    assert.equal(links[0].name, 'Rahul');
+    assert.equal(links[0].location.lat, 28.61);
+    assert.deepEqual(reloaded.loadUsage(1_799_990_000_000), { day: 1_799_990_000_000, rides: 7, agentMs: 120_000 });
+    reloaded.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -301,15 +301,16 @@ fun HomeOrderCard(
     locatingDrop: Boolean,
     onScanScreenshot: () -> Unit,
     onScanCamera: () -> Unit,
+    onAddDelivery: () -> Unit = {},
     onUseDemo: () -> Unit,
     setAside: Order?,
     onRestore: () -> Unit,
     onTrySample: () -> Unit,
+    queueHasRealOrder: Boolean = !order.isDemo,
 ) {
     val c = Home.colors
     val colors = Pillion.colors
     var orderMenu by remember { mutableStateOf(false) }
-    val demo = order.isDemo || order.isSample
     HomeGlassCard(
         modifier = Modifier.drawBehind { drawCardGlows(c) },
         behind = { root, card ->
@@ -363,13 +364,20 @@ fun HomeOrderCard(
                 description = phoneDescription.takeIf { order.customerPhone.isNotBlank() },
             )
         }
-        // .acts.two: margin-top 4, gap 12.
-        Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        // .acts.two: margin-top 4, gap 10.
+        FlowRow(
+            Modifier.padding(top = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             SoftButton(R.drawable.ic_home_gallery, stringResource(R.string.order_scan_gallery), onScanScreenshot, Modifier.weight(1f))
             SoftButton(R.drawable.ic_home_camera, stringResource(R.string.order_scan_camera), onScanCamera, Modifier.weight(1f))
         }
-        if (order.isDemo && setAside != null) CardLink(backToOrderLabel(setAside), onRestore)
-        if (demo) Text(stringResource(R.string.order_share_hint), style = HomeType.hint, color = c.hint)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            CardLink(stringResource(R.string.queue_add_delivery), onAddDelivery)
+            if (order.isDemo && setAside != null) CardLink(backToOrderLabel(setAside), onRestore)
+        }
+        if (!queueHasRealOrder) Text(stringResource(R.string.order_share_hint), style = HomeType.hint, color = c.hint)
     }
 }
 

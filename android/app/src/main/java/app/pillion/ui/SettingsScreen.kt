@@ -20,10 +20,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
@@ -40,11 +43,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -102,36 +109,43 @@ fun SettingsRoute(onBack: () -> Unit, onOpenRide: () -> Unit, viewModel: RideVie
                 .padding(start = Space.gutter, end = Space.gutter, top = Space.s, bottom = Space.xl),
             verticalArrangement = Arrangement.spacedBy(Space.m),
         ) {
+            val focusManager = LocalFocusManager.current
+            var nameHadFocus by remember { mutableStateOf(false) }
             SectionTitle(stringResource(R.string.settings_name))
-            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text(stringResource(R.string.settings_name_field)) },
-                    singleLine = true,
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.weight(1f),
-                )
-                PillButton(
-                    stringResource(R.string.save),
-                    onClick = { contacts.setRiderName(name) },
-                    enabled = name.trim() != savedName,
-                    minHeight = 56.dp,
-                    // Level with the field's outline, which starts below its floating label.
-                    modifier = Modifier.padding(top = Space.s),
-                )
-            }
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text(stringResource(R.string.settings_name_field)) },
+                singleLine = true,
+                shape = MaterialTheme.shapes.medium,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = {
+                    contacts.setRiderName(name)
+                    focusManager.clearFocus()
+                }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { state ->
+                        if (state.isFocused) nameHadFocus = true
+                        else if (nameHadFocus && name.trim() != savedName) contacts.setRiderName(name)
+                    },
+            )
 
             SectionTitle(stringResource(R.string.settings_theme))
             ThemeChoice(themeMode, prefs::setThemeMode)
 
             SectionTitle(stringResource(R.string.settings_language))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                 VoiceLanguage.entries.forEach { language ->
-                    TextButton(
+                    FilterChip(
+                        selected = language == voiceLanguage,
                         onClick = { prefs.setVoiceLanguage(language) },
-                        modifier = Modifier.semantics { selected = language == voiceLanguage },
-                    ) { Text(if (language == voiceLanguage) "✓  " + language.label else language.label) }
+                        label = { Text(language.label) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = colors.accent,
+                            selectedLabelColor = colors.onAccent,
+                        ),
+                    )
                 }
             }
 
