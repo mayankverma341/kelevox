@@ -87,15 +87,14 @@ export function Earnings({ trips, updatePayout }: { trips: Trip[]; updatePayout(
       <div className="history-heading" aria-live="polite"><div><h3>{dayName}</h3><p>{deliveryCount(day.trips)}{missing > 0 && ` · ${missing} ${missing === 1 ? 'payout' : 'payouts'} missing`}</p></div><strong>{money(day.earned_rupees)}</strong></div>
       {history.length === 0 ? <p className="empty">No completed deliveries on this day.</p> : <>
         <ul className="trip-history" role="list">
-          {visibleHistory.map(renderTrip)}
+          {(showAll ? history : visibleHistory).map(renderTrip)}
         </ul>
-        {extraHistory.length > 0 && <>
-          {showAll && <ul className="trip-history trip-history-more" role="list">{extraHistory.map(renderTrip)}</ul>}
+        {extraHistory.length > 0 && (
           <button type="button" className="button secondary history-toggle" aria-expanded={showAll} onClick={() => setShowAll(open => !open)}>
             {showAll ? <ChevronUp size={17} /> : <ChevronDown size={17} />}
             {showAll ? 'Hide earlier deliveries' : `Show ${extraHistory.length} more ${extraHistory.length === 1 ? 'delivery' : 'deliveries'}`}
           </button>
-        </>}
+        )}
       </>}
     </section>
   </div>;

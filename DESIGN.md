@@ -15,7 +15,7 @@ typography:
   interface:
     fontFamily: "Instrument Sans, system-ui, sans-serif"
   heading:
-    fontFamily: "Instrument Serif, Georgia, serif"
+    fontFamily: "Instrument Sans, system-ui, sans-serif"
 rounded:
   panel: 24px
   control: 16px

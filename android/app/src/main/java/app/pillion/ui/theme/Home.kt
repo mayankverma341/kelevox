@@ -4,15 +4,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import app.pillion.R
 
 /**
  * The home screen (Ride tab before a ride) from design/pillion-home-handoff.html: light = C11
@@ -241,14 +237,8 @@ object Home {
         @Composable @ReadOnlyComposable get() = if (Pillion.colors.isDark) HomeDark else HomeLight
 }
 
-/** `.phone.premium`: Instrument Sans for everything, Instrument Serif for the wordmark and the greeting. */
-@OptIn(ExperimentalTextApi::class)
-val InstrumentSans = FontFamily(
-    listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold).map { weight ->
-        Font(R.font.instrument_sans_variable, weight, variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)))
-    }
-)
-val InstrumentSerif = FontFamily(Font(R.font.instrument_serif_regular, FontWeight.Normal))
+/** Unified typography across Home and Ride: Instrument Sans with Devanagari fallback. */
+val InstrumentSans: FontFamily = PillionFont
 
 /** The home screen's type, from the same rules (sizes in sp = the design's px). */
 object HomeType {
@@ -260,10 +250,10 @@ object HomeType {
         letterSpacing = tracking.em,
     )
 
-    /** `.phone.premium .brand`: 27, serif, -0.01em. */
-    val brand = TextStyle(fontFamily = InstrumentSerif, fontSize = 27.sp, letterSpacing = (-0.01).em)
-    /** `.phone.premium .hello`: 38 / 1.05, serif, -0.015em. */
-    val hello = TextStyle(fontFamily = InstrumentSerif, fontSize = 38.sp, lineHeight = 39.9.sp, letterSpacing = (-0.015).em)
+    /** `.phone.premium .brand`: 26, sans-serif, bold, -0.02em. */
+    val brand = sans(26f, FontWeight.Bold, tracking = -0.02f)
+    /** `.phone.premium .hello`: 36 / 1.1, sans-serif, bold, -0.025em. */
+    val hello = sans(36f, FontWeight.Bold, lineHeight = 39.6f, tracking = -0.025f)
     /** `.refined .sub`: 15. */
     val sub = sans(15f, FontWeight.Normal)
     /** `.polish .fixchip`: 13, 600. */

@@ -174,7 +174,7 @@
     <string name="settings_about">About</string>
     <string name="settings_version">Kelevox %1$s</string>
     <string name="settings_about_body">Built for the Agora Voice AI Hackathon. Voice by Agora Conversational AI, speech by Sarvam, answers by gpt-4o-mini. Crash detection, SOS and order scan run on this phone.</string>
-    <string name="settings_licences">Fonts: Geist, Instrument Serif, Instrument Sans and Noto Sans Devanagari (SIL Open Font License 1.1). Icons: Material Symbols (Apache 2.0).</string>
+    <string name="settings_licences">Fonts: Instrument Sans and Noto Sans Devanagari (SIL Open Font License 1.1). Icons: Material Symbols (Apache 2.0).</string>
     <string name="settings_debug_backend">Backend: %1$s</string>
     <string name="settings_debug_first_run">Show the welcome screen again</string>
 

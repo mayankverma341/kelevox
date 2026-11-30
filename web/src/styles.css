@@ -1,5 +1,4 @@
 @font-face{font-family:Instrument Sans;src:url('/instrument-sans.ttf') format('truetype');font-style:normal;font-weight:400 700;font-display:swap}
-@font-face{font-family:Instrument Serif;src:url('/instrument-serif.ttf') format('truetype');font-style:normal;font-weight:400;font-display:swap}
 
 :root {
   color-scheme: dark;
@@ -47,7 +46,7 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; min-width: 300px; color: var(--ink); background: radial-gradient(ellipse at 95% 14%, var(--soft) 0%, transparent 43%), var(--bg); min-height: 100vh; }
-button, input, select { font: inherit; }
+button, input, select, textarea { font: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }
 button { cursor: pointer; }
 button:disabled { opacity: .54; cursor: default; }
@@ -76,7 +75,7 @@ svg { flex: 0 0 auto; }
 .sos:disabled { opacity: 1; cursor: not-allowed; }
 .main { max-width: 1250px; padding: 43px 34px 30px; margin: auto; }
 .page-title { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 25px; }
-.page-title h1 { font: 400 clamp(3rem, 6.8vw, 5rem)/.96 "Instrument Serif", Georgia, serif; letter-spacing: -.025em; }
+.page-title h1 { font: 700 clamp(2.25rem, 5vw, 3.6rem)/1.05 "Instrument Sans", system-ui, sans-serif; letter-spacing: -.03em; }
 .page-title p { margin-top: 12px; color: var(--muted); }
 .mode-tag { display: inline-flex; align-items: center; gap: 9px; white-space: nowrap; color: var(--muted); border: 1px solid var(--line); border-radius: 50px; padding: 8px 12px; font-size: .875rem; }
 .live-dot, .sample-dot { display: inline-block; width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; background: var(--valid); }
@@ -200,8 +199,6 @@ input::placeholder { color: var(--muted); }
 .history-heading { margin-bottom: 12px; }
 .history-heading > strong { color: var(--violet); font-size: 1.4rem; font-variant-numeric: tabular-nums; }
 .trip-history { list-style: none; margin: 0; padding: 0; }
-.trip-history-more { border-top: 1px solid var(--line); max-height: 320px; overflow-y: auto; padding-right: 6px; scrollbar-color: var(--line) transparent; }
-.trip-history-more li:first-child { border-top: 0; }
 .history-toggle { width: 100%; margin-top: 10px; }
 .trip-history li { border-top: 1px solid var(--line); padding: 11px 0; }
 .trip-row > div { overflow-wrap: anywhere; }
@@ -226,7 +223,7 @@ input::placeholder { color: var(--muted); }
 .mobile-tabs { display: none; }
 .settings { border: 1px solid var(--line); border-radius: 22px; background: var(--panel); color: var(--ink); width: min(420px, calc(100% - 32px)); padding: 23px; }
 .settings::backdrop { background: var(--modal-backdrop); }
-.settings .panel-title h2 { font: 400 1.8rem/1.1 "Instrument Serif", Georgia, serif; }
+.settings .panel-title h2 { font: 700 1.5rem/1.15 "Instrument Sans", system-ui, sans-serif; letter-spacing: -.02em; }
 .settings .switch-label { display: flex; align-items: center; gap: 9px; }
 .settings input[type=checkbox] { accent-color: #2455f5; width: 18px; height: 18px; }
 .settings .button.primary { width: 100%; }

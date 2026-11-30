@@ -20,9 +20,10 @@ import app.pillion.R
 import java.nio.ByteBuffer
 
 /**
- * Geist for Latin, Noto Sans Devanagari for Hindi, bundled (res/font, variable, OFL) so Hinglish
- * lines read as one family offline. Android 10+ joins them per character with a custom fallback
- * chain (Geist first); Android 8–9 get Geist with the system's Devanagari font.
+ * Instrument Sans for Latin, Noto Sans Devanagari for Hindi, bundled (res/font, variable, OFL) so
+ * Hinglish lines read as one unified family offline across all screens. Android 10+ joins them per
+ * character with a custom fallback chain (Instrument Sans first); Android 8–9 get Instrument Sans
+ * with the system's Devanagari font.
  */
 private val Weights = listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold, FontWeight.ExtraBold, FontWeight.Black)
 
@@ -33,17 +34,17 @@ val PillionDisplayFont: FontFamily = PillionFont
 @OptIn(ExperimentalTextApi::class)
 private fun weighted(weight: FontWeight): androidx.compose.ui.text.font.Font =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        GeistWithDevanagari(weight)
+        InstrumentSansWithDevanagari(weight)
     } else {
         Font(
-            resId = R.font.geist_variable,
+            resId = R.font.instrument_sans_variable,
             weight = weight,
-            variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)),
+            variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight.coerceAtMost(700))),
         )
     }
 
 /**
- * Reads the font files (1.2 MB) ahead of the first frame; call off the main thread at app start.
+ * Reads the font files ahead of the first frame; call off the main thread at app start.
  * Measured on the emulator: the first text otherwise waits ~470 ms for them.
  */
 fun preloadFonts(context: Context) {
@@ -51,7 +52,7 @@ fun preloadFonts(context: Context) {
 }
 
 @RequiresApi(Build.VERSION_CODES.Q)
-private data class GeistWithDevanagari(override val weight: FontWeight) :
+private data class InstrumentSansWithDevanagari(override val weight: FontWeight) :
     AndroidFont(FontLoadingStrategy.Blocking, FallbackLoader, FontVariation.Settings()) {
     override val style: FontStyle = FontStyle.Normal
 }
@@ -63,8 +64,8 @@ private object FallbackLoader : AndroidFont.TypefaceLoader {
 
     @Synchronized
     override fun loadBlocking(context: Context, font: AndroidFont): Typeface {
-        val weight = font.weight.weight
-        val latin = android.graphics.fonts.Font.Builder(file(context, R.font.geist_variable))
+        val weight = font.weight.weight.coerceAtMost(700)
+        val latin = android.graphics.fonts.Font.Builder(file(context, R.font.instrument_sans_variable))
             .setWeight(weight)
             .setFontVariationSettings("'wght' $weight")
             .build()
@@ -82,7 +83,7 @@ private object FallbackLoader : AndroidFont.TypefaceLoader {
 
     @Synchronized
     fun preload(context: Context) {
-        file(context, R.font.geist_variable)
+        file(context, R.font.instrument_sans_variable)
         file(context, R.font.noto_sans_devanagari_variable)
     }
 
@@ -101,7 +102,7 @@ val PillionTypography = Typography(
     displayLarge = style(PillionDisplayFont, 57.sp, 64.sp, FontWeight.Bold),
     displayMedium = style(PillionDisplayFont, 45.sp, 52.sp, FontWeight.Bold),
     displaySmall = style(PillionDisplayFont, 36.sp, 46.sp, FontWeight.SemiBold),
-    headlineLarge = style(InstrumentSerif, 34.sp, 42.sp, FontWeight.Normal),
+    headlineLarge = style(PillionDisplayFont, 34.sp, 42.sp, FontWeight.SemiBold),
     headlineMedium = style(PillionDisplayFont, 28.sp, 38.sp, FontWeight.SemiBold),
     headlineSmall = style(PillionDisplayFont, 24.sp, 34.sp, FontWeight.SemiBold),
     titleLarge = style(PillionFont, 22.sp, 30.sp, FontWeight.SemiBold),
