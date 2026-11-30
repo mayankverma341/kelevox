@@ -93,6 +93,21 @@ test('the current-delivery tool returns the name without other order details', a
   assert.deepEqual((await runTool(ride, 'getActiveDelivery', {})).body, { customer_name: 'Maya Sen' });
 });
 
+test('an inactive route shows a labeled navigation message', async (t) => {
+  const ride = createRide({ channel: 'nav-test', uid: 4 });
+  t.after(() => endRide(ride));
+  const lines = [];
+  t.mock.method(globalThis, 'fetch', async (_url, request) => {
+    const payload = JSON.parse(JSON.parse(request.body).payload);
+    if (payload.id) answerFromPhone(ride, { id: payload.id, ok: false, error: 'no_active_navigation' });
+    if (payload.text) lines.push(payload.text);
+    return new Response(null, { status: 204 });
+  });
+  const result = await runTool(ride, 'controlNavigation', { action: 'repeat' });
+  assert.equal(result.body.error, 'no_active_navigation');
+  assert.deepEqual(lines, ['✗ Navigation · Start directions first']);
+});
+
 test('incoming prompts fall back to the selected language until the rider speaks', () => {
   const caller = { caller: 'unknown', orderActive: false };
   assert.match(callRingingThink(caller, callVoiceLanguage('en-IN', null)), /Ask the rider in English/);

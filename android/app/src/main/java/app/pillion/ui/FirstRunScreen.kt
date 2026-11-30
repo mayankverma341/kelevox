@@ -87,7 +87,6 @@ fun FirstRunRoute(onDone: () -> Unit) {
                 value = name,
                 onValueChange = { name = it },
                 label = { Text(stringResource(R.string.first_run_name)) },
-                supportingText = { Text(stringResource(R.string.first_run_name_note)) },
                 singleLine = true,
                 shape = MaterialTheme.shapes.medium,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
@@ -114,7 +113,6 @@ fun FirstRunRoute(onDone: () -> Unit) {
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            Text(stringResource(R.string.first_run_contact_note), style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary)
             message?.let {
                 Text(
                     stringResource(it),

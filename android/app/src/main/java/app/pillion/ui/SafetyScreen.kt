@@ -119,6 +119,8 @@ fun SafetyRoute(onBack: () -> Unit, onOpenSettings: () -> Unit, viewModel: Safet
                     picker()
                 },
                 icon = R.drawable.ic_person_add,
+                container = colors.accent,
+                content = colors.onAccent,
                 enabled = contacts.size < EmergencyContacts.MAX,
                 minHeight = 56.dp,
                 modifier = Modifier.fillMaxWidth(),

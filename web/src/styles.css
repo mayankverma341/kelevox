@@ -4,22 +4,24 @@
 :root {
   color-scheme: dark;
   font: 16px/1.45 "Instrument Sans", system-ui, sans-serif;
-  --bg: #191622;
-  --header: #1c1825;
-  --ink: #fbf7ff;
-  --muted: #b7aec4;
-  --panel: #211d2c;
-  --panel-top: #292337;
-  --line: #393046;
-  --soft: #2b2438;
-  --soft-active: #3a2952;
+  --bg: #100e17;
+  --header: #171420;
+  --ink: #f6f4fa;
+  --muted: #a9a4b8;
+  --panel: #1b1826;
+  --panel-top: #262235;
+  --line: #312c42;
+  --soft: #262235;
+  --soft-active: #352a4d;
   --violet: #d5b5ff;
   --focus: #c89cff;
   --valid: #72e4ae;
   --sample: #ffd38e;
   --safety: #ffc7c4;
+  --sos-fill: #d92d20;
   --shade: rgba(12, 9, 19, .25);
-  --field: #211c2c;
+  --field: #171420;
+  --modal-backdrop: rgba(9, 7, 13, .74);
 }
 
 :root[data-theme="light"] {
@@ -40,6 +42,7 @@
   --safety: #9b2d29;
   --shade: rgba(51, 33, 85, .07);
   --field: #fff;
+  --modal-backdrop: rgba(21, 19, 28, .48);
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -48,7 +51,7 @@ button, input, select { font: inherit; }
 button, a { -webkit-tap-highlight-color: transparent; }
 button { cursor: pointer; }
 button:disabled { opacity: .54; cursor: default; }
-button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 ::selection { background: #c6a7f6; color: #171120; }
 h1, h2, h3, p { margin: 0; }
 svg { flex: 0 0 auto; }
@@ -63,7 +66,7 @@ svg { flex: 0 0 auto; }
 .wide-tabs button[aria-current], .mobile-tabs button[aria-current] { color: var(--violet); background: var(--soft-active); }
 .icon-button { background: var(--soft); color: var(--ink); border: 1px solid var(--line); border-radius: 13px; width: 43px; height: 43px; display: inline-grid; place-items: center; padding: 0; }
 .icon-button > svg { width: 19px; height: 19px; }
-.sos { height: 43px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: 13px; color: var(--safety); background: color-mix(in srgb, var(--safety) 7%, var(--soft)); border: 1px solid color-mix(in srgb, var(--safety) 23%, var(--line)); font-size: .92rem; font-weight: 700; }
+.sos { height: 43px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: 13px; color: #fff; background: var(--sos-fill); border: 1px solid var(--sos-fill); font-size: .92rem; font-weight: 700; }
 .main { max-width: 1250px; padding: 43px 34px 30px; margin: auto; }
 .page-title { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 25px; }
 .page-title h1 { font: 400 clamp(3rem, 6.8vw, 5rem)/.96 "Instrument Serif", Georgia, serif; letter-spacing: -.025em; }
@@ -185,17 +188,21 @@ input::placeholder { color: var(--muted); }
 .payout-form { margin-top: 10px; }
 .payout-form label { display: grid; gap: 4px; max-width: 16rem; }
 .payout-form p[role="alert"] { margin-top: 5px; }
-.safety-list > div { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 11px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
-.safety-list > div:last-child { border: 0; }
-.safety-list > div > svg { color: var(--violet); }
-.safety-list h3 { font-size: 1rem; }
-.safety-list p, .helper { font-size: .9rem; }
+.guardian-preview summary { padding: 10px 0; min-height: 44px; cursor: pointer; font-weight: 600; }
+.guardian-example { overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--field); }
+.guardian-example-title, .guardian-feed { display: flex; align-items: center; gap: 12px; padding: 13px 15px; }
+.guardian-example-title { justify-content: space-between; background: var(--soft); }
+.guardian-feed { border-top: 1px solid var(--line); }
+.guardian-feed > svg { color: var(--violet); }
+.guardian-feed p, .helper { font-size: .9rem; }
+.android-install { margin-top: 16px; text-decoration: none; }
 .helper { display: flex; align-items: center; gap: 9px; background: var(--soft); color: var(--muted); padding: 12px; border-radius: 12px; margin: 13px 0 16px; }
 .helper svg { color: var(--violet); }
 .notice { color: var(--muted); padding-top: 14px; min-height: 28px; }
 .mobile-tabs { display: none; }
 .settings { border: 1px solid var(--line); border-radius: 22px; background: var(--panel); color: var(--ink); width: min(420px, calc(100% - 32px)); padding: 23px; }
-.settings::backdrop { background: rgba(14, 9, 24, .70); }
+.settings::backdrop { background: var(--modal-backdrop); }
+.settings .panel-title h2 { font: 400 1.8rem/1.1 "Instrument Serif", Georgia, serif; }
 .settings .switch-label { display: flex; align-items: center; gap: 9px; }
 .settings input[type=checkbox] { accent-color: #8052dc; width: 18px; height: 18px; }
 .settings .button.primary { width: 100%; }

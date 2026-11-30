@@ -2,7 +2,10 @@
 version: alpha
 name: Kelevox
 colors:
-  graphite: "#191622"
+  graphite: "#100e17"
+  darkPanel: "#1b1826"
+  darkControl: "#262235"
+  darkEdge: "#312c42"
   porcelain: "#f6f5f9"
   ink: "#15131c"
   violet: "#8b5cf6"
@@ -28,7 +31,7 @@ Kelevox is a rider tool. The Android Compose screens inherit the owner's Pillion
 
 ## Colors
 
-The Android theme in `android/app/src/main/java/app/pillion/ui/theme/Home.kt` owns the porcelain, graphite, and violet-to-plum ramp the browser follows. Reserve red for safety actions and signals. Both surfaces support light and dark presentation.
+`Color.kt` supplies Android's charcoal-violet canvas, elevated cards and action colors. `Home.kt` uses those roles for Home, and `web/src/styles.css` maps the same canvas, panel, control and edge colors. The brand violet stays distinct from the contrast-adjusted Android action color. Reserve red for safety actions and signals.
 
 ## Typography
 
@@ -40,4 +43,4 @@ Keep Start ride or Retry live voice as the primary web action. Browser preview i
 
 ## Components
 
-The voice orb represents the rider session. The primary button starts or ends that session. Android-specific actions have an explicit availability label on the web. Controls support reduced motion and visible keyboard focus on the web. Settings uses native selects for language and appearance so the OS can provide the picker.
+The active Android ride shows the orb, short caption, directions and three-button dock. The full transcript and order controls remain one tap away. Web Safety uses a labeled Live Guardian preview and a configurable Android download link. Controls support reduced motion and visible keyboard focus on the web. Settings uses native selects for language and appearance so the OS can provide the picker.

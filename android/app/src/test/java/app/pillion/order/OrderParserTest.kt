@@ -10,6 +10,18 @@ import org.junit.Test
 class OrderParserTest {
 
     @Test
+    fun skipsMapChromeWithTrailingOcrNoiseBeforeTheCustomerName() {
+        val order = OrderParser.parse("""
+            Customer Details
+            You are here 12
+            10 min left
+            Maya Sen
+            Drop Address: A-302, Sample Residency, Noida 201309
+        """.trimIndent())
+        assertEquals("Maya Sen", order.customerName?.value)
+    }
+
+    @Test
     fun customerDetailsBeatMapPinsAndTheRiderCard() {
         val order = OrderParser.parse("""
             Order #5729631048

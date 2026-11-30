@@ -54,8 +54,6 @@ fun RideDoneScreen(
     sosEnabled: Boolean,
     onSos: () -> Unit,
     onDone: () -> Unit,
-    onToggleTheme: () -> Unit,
-    onOpenDebug: (() -> Unit)?,
     onOpenSettings: () -> Unit,
 ) {
     val c = Home.colors
@@ -69,7 +67,7 @@ fun RideDoneScreen(
     }
 
     Column(Modifier.fillMaxSize()) {
-        HomeBar(sosEnabled, onSos, onToggleTheme, onOpenDebug, onOpenSettings)
+        HomeBar(sosEnabled, onSos, onOpenSettings)
         // .rd .scroll: padding 8 20 24, gap 16.
         Column(
             Modifier

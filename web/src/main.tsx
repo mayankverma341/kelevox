@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  ArrowDown, ArrowUp, AudioLines, Bike, Check, ChevronRight, Clock3, CloudSun, Compass,
-  Headphones, MapPin, Mic, MicOff, Moon, Navigation, Package, Phone, Plus, Radio, ScanLine,
+  ArrowDown, ArrowUp, AudioLines, Bike, Check, ChevronRight, Clock3, Compass, Download,
+  Headphones, MapPin, Mic, MicOff, Moon, Navigation, Package, Plus, Radio, ScanLine,
   Send, Settings, ShieldCheck, Siren, Sun, Trash2, Wallet, X,
 } from 'lucide-react';
 import {
@@ -20,13 +20,6 @@ type Line = { speaker: 'rider' | 'copilot' | 'activity'; text: string } & Captio
 type Draft = { recipient: string; text: string; orderRef?: string; kind?: 'sms' | 'whatsapp'; approved?: boolean };
 type ActiveRoute = { order: Order; route: Route; step: number };
 
-const featureRows = [
-  { title: 'Customer calls', detail: 'Place, answer, or decline calls by voice.', Icon: Phone },
-  { title: 'Customer SMS', detail: 'Send an approved text using your phone’s SIM.', Icon: Send },
-  { title: 'Crash detection', detail: 'Checks whether you’re okay after a suspected fall.', Icon: ShieldCheck },
-  { title: 'Offline SOS', detail: 'Texts your location over your phone’s SIM.', Icon: Siren },
-  { title: 'Live Guardian', detail: 'Share live location and audio with your emergency contact.', Icon: Radio },
-];
 const defaultCapabilities = { voice: false, maps: false, weather: false };
 
 function remaining(route: Route, step: number) {
@@ -90,7 +83,12 @@ function App() {
       .catch(() => {});
     return () => abort.abort();
   }, []);
-  useEffect(() => { document.documentElement.dataset.theme = theme; writeStorage('theme', theme); }, [theme]);
+  useLayoutEffect(() => { document.documentElement.dataset.theme = theme; writeStorage('theme', theme); }, [theme]);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(''), 4000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
   useEffect(() => { writeStorage('language', language); }, [language]);
   useEffect(() => { writeStorage('captions', captions); }, [captions]);
   useEffect(() => { writeStorage('selected', selected); }, [selected]);
@@ -156,6 +154,11 @@ function App() {
       return true;
     }
     return navigator.locks?.request('kelevox-delivery-log', commit).catch(commit) ?? Promise.resolve(commit());
+  }
+
+  function changeTheme(value: typeof theme) {
+    document.documentElement.dataset.theme = value;
+    setTheme(value);
   }
 
   function updateOrders(update: (current: Order[]) => Order[]) {
@@ -578,7 +581,7 @@ function App() {
             {tabs.map(({ title, Icon }) => <button key={title} onClick={() => setTab(title)} aria-current={tab === title ? 'page' : undefined}><Icon size={18} />{title}</button>)}
           </nav>
           <div className="header-actions">
-            <button className="icon-button theme-button" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label={theme === 'dark' ? 'Use light appearance' : 'Use dark appearance'}>{theme === 'dark' ? <Sun /> : <Moon />}</button>
+            <button className="icon-button theme-button" onClick={() => changeTheme(theme === 'dark' ? 'light' : 'dark')} aria-label={theme === 'dark' ? 'Use light appearance' : 'Use dark appearance'}>{theme === 'dark' ? <Sun /> : <Moon />}</button>
             <button className="icon-button" onClick={() => voiceHost.current?.showModal()} aria-label="Settings"><Settings /></button>
             <button className="sos" disabled title="Emergency SOS is available in the Android app"><Siren size={17} />SOS</button>
           </div>
@@ -588,7 +591,7 @@ function App() {
         <div className="page-title">
           <div>
             <h1>{tab === 'Ride' ? sessionMode === 'preview' ? 'Browser preview' : active ? 'Ride in progress' : 'Ready to ride?' : tab === 'Earnings' ? 'Your earnings' : 'Ride safety'}</h1>
-            <p>{tab === 'Ride' ? 'Talk to Kelevox about your deliveries, directions, and weather.' : tab === 'Earnings' ? 'Review your recorded payouts and completed deliveries.' : 'See which safety features are available on your phone.'}</p>
+            <p>{tab === 'Ride' ? 'Talk to Kelevox about your deliveries, directions, and weather.' : tab === 'Earnings' ? 'Review your recorded payouts and completed deliveries.' : 'See what an emergency contact receives.'}</p>
           </div>
           {tab === 'Ride' && <span className="mode-tag"><span className={sessionMode === 'live' ? 'live-dot' : 'sample-dot'} />{sessionMode === 'live' ? 'Voice connected' : sessionMode === 'preview' ? 'Browser preview' : status === 'Voice offline' ? status : capabilities.voice ? 'Voice available' : 'Voice status unknown'}</span>}
         </div>
@@ -627,9 +630,8 @@ function App() {
             </form>}
           </section>
           <div className="order-column">
-            <section className="panel order-panel" aria-labelledby="active-order">
+            {currentOrder && <section className="panel order-panel" aria-labelledby="active-order">
               <div className="panel-title"><div className="section-icon"><Package size={21} /></div><h2 id="active-order">Current order</h2>{currentOrder?.sample && <span className="label">Sample</span>}</div>
-              {currentOrder ? <>
                 <div className="order-main"><div className="avatar">{currentOrder.name.split(/\s+/).slice(0, 2).map(word => word[0]).join('')}</div><div><h3>{currentOrder.name}</h3><p>{currentOrder.area || 'Delivery address'}</p></div>{currentOrder.payout == null ? <span className="payout-unknown">Payout not set</span> : <strong className="payout">{money(currentOrder.payout)}</strong>}</div>
                 <div className="address"><MapPin size={19} /><span>{currentOrder.address}</span></div>
                 {currentOrder.approximate && <p className="muted">Approximate drop{currentOrder.dropLabel ? ' · ' + currentOrder.dropLabel : ''}</p>}
@@ -638,8 +640,7 @@ function App() {
                   <button className="button secondary" onClick={() => void runCommand('How far is my next drop?')} disabled={busy}><Clock3 size={17} />Check ETA</button>
                   <button className="button secondary" onClick={() => completeOrder(currentOrder)}><Check size={17} />Mark delivered</button>
                 </div>
-              </> : <div className="empty">Add a delivery to get an ETA or directions.</div>}
-            </section>
+            </section>}
             {activeRoute && <section className="panel route-panel" aria-label="Route directions">
               <div className="panel-title"><div className="section-icon"><Compass size={20} /></div><h2>{activeRoute.route.approximate ? 'Directions to approximate drop' : 'Directions'}</h2><button className="icon-button quiet" onClick={() => setActiveRoute(undefined)} aria-label="Stop navigation"><X size={18} /></button></div>
               <p className="route-summary">{(remaining(activeRoute.route, activeRoute.step).meters / 1000).toFixed(1)} km · {remaining(activeRoute.route, activeRoute.step).minutes} min</p>
@@ -658,9 +659,9 @@ function App() {
               <p className="muted">Sending uses the Android app.</p>
             </section>}
             <section className="panel queue-panel" aria-labelledby="pending-deliveries">
-              <div className="panel-title"><div className="section-icon"><Bike size={21} /></div><h2 id="pending-deliveries">Delivery queue</h2><span className="label">{orders.length} pending</span></div>
-              {orders.length === 0 && <div className="empty">Your delivery queue is empty.</div>}
-              <ul className="queue">
+              <div className="panel-title"><div className="section-icon"><Package size={21} /></div><h2 id="pending-deliveries">{orders.length ? 'Delivery queue' : 'Deliveries'}</h2>{orders.length > 0 && <span className="label">{orders.length} pending</span>}</div>
+              {orders.length === 0 && !showForm && <div className="empty">No deliveries yet. Scan a screenshot or add an order.</div>}
+              {orders.length > 0 && <ul className="queue">
                 {orders.map((order, index) => <li key={order.id}>
                   <button className={'queue-order ' + (currentOrder?.id === order.id ? 'selected' : '')} onClick={() => { setSelected(order.id); if (active) rideOrderId.current = order.id; if (activeRoute?.order.id !== order.id) setActiveRoute(undefined); if (draft?.orderRef !== order.id) setDraft(undefined); }} aria-pressed={currentOrder?.id === order.id}>
                     <span className="queue-index">{index + 1}</span><span><strong>{order.name}</strong><small>{order.area || order.address}</small></span><ChevronRight className="chevron" size={18} />
@@ -671,7 +672,7 @@ function App() {
                     <button className="icon-button quiet" onClick={() => removeOrder(order)} aria-label={'Remove ' + order.name}><Trash2 size={16} /></button>
                   </div>
                 </li>)}
-              </ul>
+              </ul>}
               {showForm ? <form className="order-form" noValidate onSubmit={event => void submitOrder(event)}>
                 {scanned && <p className="muted">Check the extracted details before saving.</p>}
                 <label>Customer name<input name="name" defaultValue={scanned?.name} maxLength={65} required aria-invalid={orderError?.field === 'name'} aria-describedby={orderError?.field === 'name' ? 'order-form-error' : undefined} /></label>
@@ -681,9 +682,9 @@ function App() {
                 {orderError && <p className="form-error" id="order-form-error" role="alert">{orderError.message}</p>}
                 <div className="order-actions"><button className="button secondary" type="submit" disabled={savingOrder}>{savingOrder ? 'Saving…' : 'Save delivery'}</button><button className="button quiet" type="button" disabled={savingOrder} onClick={() => { setShowForm(false); setScanned(undefined); setOrderError(undefined); }}>Cancel</button></div>
               </form> : <div className="order-actions queue-actions">
-                <button className="button secondary" onClick={() => setShowForm(true)}><Plus size={17} />Add delivery</button>
                 <button className="button secondary" disabled={scanBusy} onClick={() => imagePicker.current?.click()}><ScanLine size={17} />{scanBusy ? 'Reading screenshot…' : 'Scan order'}</button>
-                {orders.length === 0 && <button className="button quiet" onClick={() => void updateOrders(current => current.length ? current : demoOrders)}>Load sample deliveries</button>}
+                <button className="button secondary" onClick={() => setShowForm(true)}><Plus size={17} />Add delivery</button>
+                {orders.length === 0 && <button className="button quiet" onClick={() => void updateOrders(current => current.length ? current : demoOrders)}>Load sample</button>}
                 <input type="file" ref={imagePicker} hidden accept="image/png,image/jpeg,image/webp" onChange={event => {
                   const file = event.currentTarget.files?.[0];
                   event.currentTarget.value = '';
@@ -702,14 +703,21 @@ function App() {
         </div>}
         {tab === 'Earnings' && <Earnings trips={trips} updatePayout={updatePayout} />}
         {tab === 'Safety' && <div className="secondary-layout">
-          <section className="panel safety-panel">
-            <div className="panel-title"><div className="section-icon"><ShieldCheck size={21} /></div><h2>On-road safety</h2></div>
-            <div className="safety-list">{featureRows.map(({ title, detail, Icon }) => <div key={title}><Icon size={21} /><div><h3>{title}</h3><p>{detail}</p></div><span className="label">Android only</span></div>)}</div>
+          <section className="panel safety-panel" aria-labelledby="guardian-preview">
+            <div className="panel-title"><div className="section-icon"><Radio size={21} /></div><h2 id="guardian-preview">Live Guardian preview</h2></div>
+            <details className="guardian-preview" open>
+              <summary>Emergency contact view</summary>
+              <div className="guardian-example">
+                <div className="guardian-example-title"><strong>Sample rider</strong><span className="label">Preview</span></div>
+                <div className="guardian-feed"><MapPin size={20} /><div><strong>Location</strong><p>Preet Vihar, Delhi</p></div></div>
+                <div className="guardian-feed"><Headphones size={20} /><div><strong>Voice</strong><p>Listen and talk to the rider.</p></div></div>
+              </div>
+            </details>
           </section>
-          <section className="panel safety-panel">
-            <div className="panel-title"><div className="section-icon"><Clock3 size={21} /></div><h2>Safety history</h2></div>
-            <p>Android keeps alerts and emergency contacts on your phone.</p>
-            <div className="helper"><ShieldCheck size={20} /><span>Open the Kelevox Android app to manage your safety settings.</span></div>
+          <section className="panel safety-panel" aria-labelledby="android-safety">
+            <div className="panel-title"><div className="section-icon"><ShieldCheck size={21} /></div><h2 id="android-safety">Set up safety on Android</h2></div>
+            <p>Add an emergency contact to share your location and audio through an SOS link.</p>
+            {capabilities.androidInstallUrl && <a className="button primary android-install" href={capabilities.androidInstallUrl} rel="noreferrer"><Download size={18} />Get Kelevox for Android</a>}
           </section>
         </div>}
         <div className="notice" role="status">{notice}{storageProblem && <p>Browser storage is unavailable. Delivery changes are kept until you reload this tab.</p>}</div>
@@ -717,13 +725,13 @@ function App() {
       <nav className="mobile-tabs" aria-label="Main sections">
         {tabs.map(({ title, Icon }) => <button key={title} onClick={() => setTab(title)} aria-current={tab === title ? 'page' : undefined}><Icon size={19} />{title}</button>)}
       </nav>
-      <dialog ref={voiceHost} className="settings" onClick={event => { if (event.target === event.currentTarget) voiceHost.current?.close(); }}>
+      <dialog ref={voiceHost} className="settings" aria-labelledby="settings-title" onClick={event => { if (event.target === event.currentTarget) voiceHost.current?.close(); }}>
         <form method="dialog" noValidate>
-          <div className="panel-title"><div className="section-icon"><Settings size={21} /></div><h2>Settings</h2><button className="icon-button quiet" aria-label="Close settings"><X size={20} /></button></div>
+          <div className="panel-title"><div className="section-icon"><Settings size={21} /></div><h2 id="settings-title">Settings</h2><button className="icon-button quiet" aria-label="Close settings"><X size={20} /></button></div>
           <label>Voice language<select value={language} disabled={active} onChange={event => setLanguage(event.target.value as Language)}>{Object.entries(languages).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
-          <label>Appearance<select value={theme} onChange={event => setTheme(event.target.value as typeof theme)}><option value="dark">Dark</option><option value="light">Light</option></select></label>
+          <label>Appearance<select value={theme} onChange={event => changeTheme(event.target.value as typeof theme)}><option value="dark">Dark</option><option value="light">Light</option></select></label>
           <label className="switch-label"><input type="checkbox" checked={captions} onChange={event => setCaptions(event.target.checked)} />Show English subtitles</label>
-          <div className="helper"><CloudSun size={19} /><span>{capabilities.voice ? 'Live voice is configured.' : 'Live voice requires provider credentials. Preview commands are available.'}</span></div>
+          <div className="helper"><Mic size={19} /><span>{capabilities.voice ? 'Voice ready' : 'Live voice unavailable'}</span></div>
           <button className="button primary">Done</button>
         </form>
       </dialog>

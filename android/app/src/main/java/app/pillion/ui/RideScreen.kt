@@ -22,6 +22,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -69,11 +71,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -136,7 +135,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
-import app.pillion.data.ThemeMode
 import app.pillion.ui.components.GlassGlobe
 import app.pillion.ui.components.GlobeLevel
 import app.pillion.ui.components.cssShadows
@@ -167,6 +165,7 @@ fun RideRoute(
     onOpenSafety: () -> Unit,
     onOpenCamera: () -> Unit,
     onOpenSettings: () -> Unit,
+    debugUnlocked: Boolean,
     viewModel: RideViewModel = viewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -390,8 +389,6 @@ fun RideRoute(
         }
     }
 
-    val uiPrefs = context.pillion.uiPrefs
-    val dark = Pillion.colors.isDark
     val onScanScreenshot = {
         if (viewModel.scanAllowed()) pickScreenshot.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
@@ -479,7 +476,7 @@ fun RideRoute(
                 )
             }
         },
-        debugTools = if (BuildConfig.DEBUG) {
+        debugTools = if (BuildConfig.DEBUG && debugUnlocked) {
             {
                 DebugSafetyCard(viewModel = viewModel, rideActive = state.rideActive)
                 DebugScanCard(onScan = viewModel::scanImage)
@@ -501,7 +498,7 @@ fun RideRoute(
         onOpenAlert = { SafetyAlertActivity.launch(context) },
         onRetryVoice = viewModel::retryVoice,
         onToggleMute = { viewModel.setMicMuted(!muted) },
-        onToggleTheme = { uiPrefs.setThemeMode(if (dark) ThemeMode.Light else ThemeMode.Dark) },
+        canRunCrashCheck = viewModel::scanAllowed,
         onOpenSettings = onOpenSettings,
     )
 }
@@ -548,7 +545,7 @@ private fun RideScreen(
     onOpenAlert: () -> Unit,
     onRetryVoice: () -> Unit,
     onToggleMute: () -> Unit,
-    onToggleTheme: () -> Unit,
+    canRunCrashCheck: () -> Boolean,
     onOpenSettings: () -> Unit,
 ) {
     val colors = Pillion.colors
@@ -561,17 +558,6 @@ private fun RideScreen(
     LaunchedEffect(scanPanel != null) { if (scanPanel != null) sheet = Sheet.None }
     LaunchedEffect(setupCard == null) {
         if (setupCard == null && sheet == Sheet.Setup) sheet = Sheet.None
-    }
-
-    val icons = @Composable {
-        GlassIconButton(
-            if (colors.isDark) R.drawable.ic_light_mode else R.drawable.ic_dark_mode,
-            stringResource(if (colors.isDark) R.string.theme_to_light else R.string.theme_to_dark),
-            onToggleTheme,
-        )
-        if (inRide) GlassIconButton(R.drawable.ic_document_scanner, stringResource(R.string.scan_order_button), onClick = { sheet = Sheet.Order })
-        if (debugTools != null) GlassIconButton(R.drawable.ic_bug_report, stringResource(R.string.debug_tools), onClick = { sheet = Sheet.Debug })
-        GlassIconButton(R.drawable.ic_settings, stringResource(R.string.settings), onClick = onOpenSettings)
     }
 
     // Home (the Ride tab before a ride): its own design; MainActivity paints its page behind it.
@@ -588,8 +574,6 @@ private fun RideScreen(
             sosEnabled = !alertOn,
             onSos = onSos,
             onStartRide = onStartRide,
-            onToggleTheme = onToggleTheme,
-            onOpenDebug = if (debugTools != null) ({ sheet = Sheet.Debug }) else null,
             onOpenSettings = onOpenSettings,
         )
     } else if (!inRide && scanPanel == null && tripSummary != null) {
@@ -599,8 +583,6 @@ private fun RideScreen(
             sosEnabled = !alertOn,
             onSos = onSos,
             onDone = onDoneSummary,
-            onToggleTheme = onToggleTheme,
-            onOpenDebug = if (debugTools != null) ({ sheet = Sheet.Debug }) else null,
             onOpenSettings = onOpenSettings,
         )
     } else Box(
@@ -618,45 +600,24 @@ private fun RideScreen(
                     RideClock(rideStartedAt, demoVoiceClock)
                 }
             } else {
-                Row(
-                    Modifier.padding(start = Space.gutter, end = Space.gutter, top = Space.m).fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Space.s),
-                ) {
-                    Wordmark()
-                    Box(Modifier.weight(1f))
-                    icons()
-                }
+                app.pillion.ui.components.ScreenHeader(stringResource(R.string.app_name), onOpenSettings = onOpenSettings)
             }
 
             when {
                 scanPanel != null -> scanPanel(Modifier.weight(1f).then(gutter).padding(top = Space.m))
                 inRide -> Column(Modifier.weight(1f)) {
-                    // The globe takes the height the lines and cards leave, up to the design's 262 dp;
-                    // the icons stand in a column under the timer, beside it.
-                    Box(Modifier.padding(top = 18.dp).fillMaxWidth().weight(1f, fill = false).heightIn(max = 262.dp)) {
-                        GlassGlobe(
-                            state = voiceState,
-                            micLevel = if (previewing) null else ({ riderLevel.value }),
-                            description = stringResource(status.orbDescription),
-                            level = globeLevel,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                        // Room inside the scrolling column for the icons' soft shadows (it clips at its edges).
-                        Column(
-                            Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(end = Space.gutter - ShadowRoom)
-                                .verticalScroll(rememberScrollState())
-                                .padding(start = ShadowRoom, end = ShadowRoom, bottom = ShadowRoom + 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) { icons() }
-                    }
+                    GlassGlobe(
+                        state = voiceState,
+                        micLevel = if (previewing) null else ({ riderLevel.value }),
+                        description = stringResource(status.orbDescription),
+                        level = globeLevel,
+                        modifier = Modifier.padding(top = Space.s).fillMaxWidth().weight(1f, fill = false).heightIn(max = 262.dp).fillMaxHeight(),
+                    )
                     Column(gutter, verticalArrangement = Arrangement.spacedBy(Space.m)) {
                         if (alertOn) AlertBanner(onOpenAlert)
                         if (notices.isNotEmpty()) {
                             Column(
-                                Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
+                                Modifier.heightIn(max = 128.dp).verticalScroll(rememberScrollState()),
                                 verticalArrangement = Arrangement.spacedBy(Space.m),
                             ) { notices.forEach { it() } }
                         }
@@ -675,7 +636,6 @@ private fun RideScreen(
                     }
                     NextDropCard(
                         order = order,
-                        lines = state.transcript,
                         navigationActive = navigationActive,
                         navigationStatus = navigationStatus,
                         directionsEnabled = state.status != RideStatus.Ending,
@@ -699,7 +659,7 @@ private fun RideScreen(
                 onEndRide = onEndRide,
                 onSos = onSos,
                 onToggleMute = onToggleMute,
-                modifier = Modifier.padding(start = Space.gutter, end = Space.gutter, top = Space.l, bottom = 28.dp),
+                modifier = Modifier.padding(start = Space.gutter, end = Space.gutter, top = Space.m, bottom = Space.m),
             )
         }
     }
@@ -712,7 +672,11 @@ private fun RideScreen(
             onSetupChip = if (setupCard != null) ({ sheet = Sheet.Setup }) else null,
             onDismiss = { sheet = Sheet.None },
         )
-        Sheet.Order -> PillionSheet(onDismiss = { sheet = Sheet.None }) { orderCard() }
+        Sheet.Order -> PillionSheet(onDismiss = { sheet = Sheet.None }) {
+            orderCard()
+            TryCrashCheck(onStarted = { sheet = Sheet.None }, canStart = canRunCrashCheck)
+            if (debugTools != null) TextButton(onClick = { sheet = Sheet.Debug }) { Text(stringResource(R.string.debug_tools)) }
+        }
         Sheet.Debug -> PillionSheet(onDismiss = { sheet = Sheet.None }) { debugTools?.invoke() }
         Sheet.Setup -> if (setupCard != null) PillionSheet(onDismiss = { sheet = Sheet.None }) { setupCard.invoke(true) }
     }
@@ -818,31 +782,6 @@ private fun RideClock(startedAt: Long, demoVoiceClock: DemoVoiceClock?) {
     }
 }
 
-/** A 48 dp glass circle with a 22 dp icon for theme, scan order, debug, and settings. */
-@Composable
-private fun GlassIconButton(@DrawableRes icon: Int, description: String, onClick: () -> Unit) {
-    val colors = Pillion.colors
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .size(48.dp)
-            .glass(colors, CircleShape)
-            .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = description },
-    ) {
-        Icon(painterResource(icon), contentDescription = null, tint = colors.ink, modifier = Modifier.size(22.dp))
-    }
-}
-
-@Composable
-private fun Wordmark() {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Box(Modifier.size(14.dp).background(Brush.linearGradient(listOf(MicGradientStart, MicGradientEnd)), CircleShape))
-        Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, color = Pillion.colors.ink)
-    }
-}
-
 /** ₹ with Indian digit grouping (₹1,23,456). */
 fun rupees(amount: Int): String = "₹" + NumberFormat.getIntegerInstance(Locale("en", "IN")).format(amount)
 
@@ -862,9 +801,7 @@ private fun AlertBanner(onOpen: () -> Unit) {
 }
 
 /**
- * The design's `.say` block: the line before (small, grey, "आप · …"), the newest line large, and
- * under it the English subtitle of a Hindi line. Something Pillion did after that shows as a chip.
- * Tap for the whole conversation.
+ * A glanceable caption over the ride controls. Tap for the full conversation.
  */
 @Composable
 private fun SayBlock(
@@ -875,34 +812,18 @@ private fun SayBlock(
     modifier: Modifier = Modifier,
 ) {
     val colors = Pillion.colors
-    val spoken = lines.filter { it.speaker != Speaker.Action }
-    val latest = spoken.lastOrNull()
-    val before = spoken.getOrNull(spoken.lastIndex - 1)
-    val action = lines.lastOrNull()?.takeIf { it.speaker == Speaker.Action }
-    // Pinned to the newest line; only when the lines don't fit does the top fade out.
-    val scroll = rememberScrollState()
+    val latest = lines.lastOrNull { it.speaker != Speaker.Action }
+    val action = lines.lastOrNull()?.takeIf { it.speaker == Speaker.Action && (it.failed || it.isSetupWarning()) }
     Column(
         modifier
             .fillMaxWidth()
-            .heightIn(max = 240.dp)
-            .clickable(onClickLabel = stringResource(R.string.transcript_expand), onClick = onExpand)
-            .fadeTopEdge { scroll.maxValue > 0 }
-            .verticalScroll(scroll, enabled = false, reverseScrolling = true),
+            .heightIn(min = 48.dp)
+            .clickable(onClickLabel = stringResource(R.string.transcript_expand), onClick = onExpand),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (latest == null) {
             Text(stringResource(R.string.transcript_listening_hint), style = RideType.secondary, color = colors.inkSecondary)
         } else {
-            if (before != null) key(before.key) {
-                Text(
-                    "${speakerName(before)} · ${before.text}",
-                    style = RideType.secondary,
-                    color = colors.inkSecondary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.alpha(if (before.isFinal) 1f else 0.72f),
-                )
-            }
             key(latest.key) {
                 val interrupted = if (latest.interrupted) " — ${stringResource(R.string.interrupted)}" else ""
                 val speaker = speakerName(latest)
@@ -910,6 +831,8 @@ private fun SayBlock(
                     latest.text + interrupted,
                     style = RideType.latest,
                     color = colors.ink,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .alpha(if (latest.isFinal) 1f else 0.72f)
                         .semantics { contentDescription = "$speaker: ${latest.text}$interrupted" },
@@ -920,6 +843,8 @@ private fun SayBlock(
                         subtitle,
                         style = RideType.subtitle,
                         color = colors.inkSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.semantics { contentDescription = subtitleDescription },
                     )
                 }
@@ -974,29 +899,10 @@ private fun speakerName(line: TranscriptLine): String = when {
 
 private fun isDevanagari(char: Char) = char in 'ऀ'..'ॿ'
 
-/** Clips to the box and, while [overflowing], fades the top 32 dp so long lines slide out softly. */
-private fun Modifier.fadeTopEdge(overflowing: () -> Boolean): Modifier = this
-    .graphicsLayer {
-        compositingStrategy = CompositingStrategy.Offscreen
-        clip = true
-    }
-    .drawWithCache {
-        val fade = Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black, startY = 0f, endY = 32.dp.toPx())
-        onDrawWithContent {
-            drawContent()
-            if (overflowing()) drawRect(fade, blendMode = BlendMode.DstIn)
-        }
-    }
-
-/**
- * The design's next-drop panel (`.drop.glass`): who the drop is for and, once Pillion has worked
- * out the route, its distance and minutes ("6.9 km · 25 min"); before that, the drop's area.
- * Tap for the order.
- */
+/** The selected drop, one directions action and a shortcut to the order sheet. */
 @Composable
 private fun NextDropCard(
     order: Order,
-    lines: List<TranscriptLine>,
     navigationActive: Boolean,
     navigationStatus: String,
     directionsEnabled: Boolean,
@@ -1007,15 +913,12 @@ private fun NextDropCard(
     modifier: Modifier = Modifier,
 ) {
     val colors = Pillion.colors
-    val route = remember(lines) {
-        lines.lastOrNull { it.speaker == Speaker.Action && !it.failed && NEXT_DROP in it.text }
-            ?.text?.substringAfter(NEXT_DROP)?.trim()
-    }
     val shape = RoundedCornerShape(24.dp)
     Column(
         modifier
             .fillMaxWidth()
-            .glass(colors, shape),
+            .background(colors.surface, shape)
+            .border(1.dp, colors.hairline, shape),
     ) {
         Row(
             Modifier.fillMaxWidth().padding(end = 8.dp),
@@ -1033,7 +936,7 @@ private fun NextDropCard(
                 }
                 Column {
                     Text(stringResource(R.string.next_drop_for, order.customerName), style = RideType.caption, color = colors.inkSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(route ?: order.dropArea, style = RideType.figure, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(order.dropArea.ifBlank { order.dropAddress }, style = RideType.figure, color = colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             TextButton(
@@ -1059,11 +962,6 @@ private fun NextDropCard(
         }
     }
 }
-
-private const val NEXT_DROP = "Next drop ·"
-
-/** Space for a glass panel's light-theme shadow (blur 30, 10 down) where a parent clips. */
-private val ShadowRoom = 20.dp
 
 @Composable
 private fun VoiceOfflinePanel(problem: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
@@ -1265,7 +1163,7 @@ private fun SosButton(enabled: Boolean, onClick: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PillionSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+internal fun PillionSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Pillion.colors.background) {
         Column(
             Modifier
@@ -1434,7 +1332,7 @@ private fun SetupCard(
 
 /** DEBUG BUILDS ONLY — Phase 3 test switches, clearly labelled. */
 @Composable
-private fun DebugSafetyCard(viewModel: RideViewModel, rideActive: Boolean) {
+internal fun DebugSafetyCard(viewModel: RideViewModel, rideActive: Boolean) {
     val context = LocalContext.current
     val demo by viewModel.debug.demoMode.collectAsStateWithLifecycle()
     val fatigue by viewModel.debug.fatigueInTwoMinutes.collectAsStateWithLifecycle()

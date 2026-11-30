@@ -50,6 +50,15 @@ app.use(express.json({ limit: '10kb' }));
 const webLive = process.env.WEB_LIVE_ENABLED === 'true';
 const webMaps = () => webLive && mapsConfigured();
 const webVoice = () => webLive && voiceReady && config.limits.ridesEnabled;
+const androidInstallUrl = (() => {
+  try {
+    const url = new URL(process.env.WEB_ANDROID_INSTALL_URL ?? '');
+    if (url.protocol === 'https:' && !url.username && !url.password) return url.href;
+  } catch {
+    // The install link is optional when no Android build is hosted.
+  }
+  return undefined;
+})();
 const webRequests = rateLimiter({ max: 30, windowMs: 60_000 });
 function webLimit(req, res, next) {
   return webRequests(clientIp(req)) ? next() : res.status(429).json({ error: 'Try again in a minute.' });
@@ -60,7 +69,7 @@ function validPoint(point) {
     && Number.isFinite(point?.lng) && Math.abs(point.lng) <= 180;
 }
 
-app.get('/web/capabilities', (_req, res) => res.json({ voice: webVoice(), maps: webMaps(), weather: webLive }));
+app.get('/web/capabilities', (_req, res) => res.json({ voice: webVoice(), maps: webMaps(), weather: webLive, androidInstallUrl }));
 
 app.post('/web/route', webLimit, async (req, res) => {
   if (!webMaps()) return res.status(503).json({ error: 'Live maps need a configured provider.' });

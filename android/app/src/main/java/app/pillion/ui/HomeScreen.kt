@@ -33,7 +33,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -80,6 +83,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pillion.R
 import app.pillion.data.EarningsDb
+import app.pillion.data.DropLocation
 import app.pillion.data.Order
 import app.pillion.order.maskPhone
 import app.pillion.order.maskedPhoneDigits
@@ -97,7 +101,7 @@ import java.util.Locale
 
 /**
  * The Ride tab before a ride (design/pillion-home-handoff.html: C11 light, C13 dark): header with
- * logo, theme / debug / settings and SOS; the greeting with today's line and the safety fixes pill;
+ * logo, settings and SOS; the greeting with today's line and the safety fixes pill;
  * the glass order card; Start ride over a fade into the tab bar. Only the look is new: every
  * control calls what it called before.
  */
@@ -115,18 +119,15 @@ fun HomeScreen(
     sosEnabled: Boolean,
     onSos: () -> Unit,
     onStartRide: () -> Unit,
-    onToggleTheme: () -> Unit,
-    onOpenDebug: (() -> Unit)?,
     onOpenSettings: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
-        HomeBar(sosEnabled, onSos, onToggleTheme, onOpenDebug, onOpenSettings)
-        // .scroll: padding 8 20 24, gap 16.
+        HomeBar(sosEnabled, onSos, onOpenSettings)
         Column(
             Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
+                .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Greeting(riderName, today, setupIssueCount, onOpenSetup)
@@ -143,7 +144,7 @@ fun HomeScreen(
  * bar. Shared by the home and Ride done screens.
  */
 @Composable
-internal fun HomeBar(sosEnabled: Boolean, onSos: () -> Unit, onToggleTheme: () -> Unit, onOpenDebug: (() -> Unit)?, onOpenSettings: () -> Unit) {
+internal fun HomeBar(sosEnabled: Boolean, onSos: () -> Unit, onOpenSettings: () -> Unit) {
     val c = Home.colors
     Row(
         Modifier
@@ -178,7 +179,6 @@ internal fun HomeBar(sosEnabled: Boolean, onSos: () -> Unit, onToggleTheme: () -
                 autoSize = TextAutoSize.StepBased(minFontSize = 20.sp, maxFontSize = 27.sp, stepSize = 1.sp),
             )
         }
-        // .capsule (.polish: padding 2, gap 0) of 44 dp .capbtn, 20 dp icons.
         Row(
             Modifier
                 .cssShadows(CircleShape, c.capsuleShadows)
@@ -186,12 +186,6 @@ internal fun HomeBar(sosEnabled: Boolean, onSos: () -> Unit, onToggleTheme: () -
                 .border(1.dp, c.capsuleBorder, CircleShape)
                 .padding(2.dp),
         ) {
-            CapsuleButton(
-                if (c.isDark) R.drawable.ic_home_sun else R.drawable.ic_home_moon,
-                stringResource(if (c.isDark) R.string.theme_to_light else R.string.theme_to_dark),
-                onToggleTheme,
-            )
-            if (onOpenDebug != null) CapsuleButton(R.drawable.ic_home_bug, stringResource(R.string.debug_tools), onOpenDebug)
             CapsuleButton(R.drawable.ic_home_settings, stringResource(R.string.settings), onOpenSettings)
         }
         SosPill(sosEnabled, onSos)
@@ -313,6 +307,9 @@ fun HomeOrderCard(
     onTrySample: () -> Unit,
 ) {
     val c = Home.colors
+    val colors = Pillion.colors
+    var orderMenu by remember { mutableStateOf(false) }
+    val demo = order.isDemo || order.isSample
     HomeGlassCard(
         modifier = Modifier.drawBehind { drawCardGlows(c) },
         behind = { root, card ->
@@ -320,13 +317,40 @@ fun HomeOrderCard(
             translate(card.x, card.y) { drawCardGlows(c) }
         },
     ) {
-        Text(orderLabel(order).uppercase(Locale.ROOT), style = HomeType.label, color = c.label, modifier = Modifier.semantics { heading() })
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(orderLabel(order).uppercase(Locale.ROOT), style = HomeType.label, color = c.label,
+                modifier = Modifier.weight(1f).semantics { heading() })
+            Box {
+                IconButton(onClick = { orderMenu = true }) {
+                    Icon(painterResource(R.drawable.ic_expand_more), contentDescription = stringResource(R.string.order_more_options), tint = c.ink)
+                }
+                DropdownMenu(expanded = orderMenu, onDismissRequest = { orderMenu = false }) {
+                    if (!order.isDemo) DropdownMenuItem(
+                        text = { Text(stringResource(R.string.order_use_demo)) },
+                        onClick = { orderMenu = false; onUseDemo() },
+                    )
+                    DropdownMenuItem(text = { Text(stringResource(R.string.order_try_sample)) },
+                        onClick = { orderMenu = false; onTrySample() })
+                }
+            }
+        }
         if (order.customerName.isNotBlank()) {
             // margin-top -2
             Text(order.customerName, style = HomeType.name, color = c.name, modifier = Modifier.pullUp(2.dp))
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (order.dropArea.isNotBlank()) Meta(R.drawable.ic_home_pin, order.dropArea)
+            if (!order.isDemo) {
+                val mapped = (order.drop as? DropLocation.Found)?.approximate == false && !locatingDrop
+                val status = when {
+                    locatingDrop -> R.string.order_checking_address
+                    mapped -> R.string.order_mapped
+                    else -> R.string.order_check_address
+                }
+                val color = if (mapped) colors.success else colors.caution
+                Text("● ${stringResource(status)}", style = HomeType.note, color = color,
+                    modifier = Modifier.background(color.copy(alpha = 0.12f), CircleShape).padding(horizontal = 8.dp, vertical = 2.dp))
+            }
             val phoneDescription = stringResource(R.string.order_number_description, maskedPhoneDigits(order.customerPhone))
             Meta(
                 R.drawable.ic_home_phone,
@@ -339,45 +363,13 @@ fun HomeOrderCard(
                 description = phoneDescription.takeIf { order.customerPhone.isNotBlank() },
             )
         }
-        if (!order.isDemo) {
-            val notFound = dropNotFound(order, locatingDrop)
-            val noteShape = RoundedCornerShape(12.dp)
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .background(c.noteFill, noteShape)
-                    .border(1.dp, c.noteBorder, noteShape)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                val ink = if (notFound) Pillion.colors.danger else c.noteInk
-                Icon(
-                    painterResource(R.drawable.ic_home_info),
-                    contentDescription = null,
-                    tint = if (notFound) Pillion.colors.danger else c.metaIcon,
-                    modifier = Modifier.padding(top = 1.dp).size(18.dp),
-                )
-                Text(dropNoteText(order, locatingDrop), style = HomeType.note, color = ink)
-            }
-        }
         // .acts.two: margin-top 4, gap 12.
         Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             SoftButton(R.drawable.ic_home_gallery, stringResource(R.string.order_scan_gallery), onScanScreenshot, Modifier.weight(1f))
             SoftButton(R.drawable.ic_home_camera, stringResource(R.string.order_scan_camera), onScanCamera, Modifier.weight(1f))
         }
-        // "Use demo order" on a scanned order; on the demo, the way back to the scanned one.
-        val link = when {
-            !order.isDemo -> stringResource(R.string.order_use_demo) to onUseDemo
-            setAside != null -> backToOrderLabel(setAside) to onRestore
-            else -> null
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (link != null) CardLink(link.first, link.second)
-            // The real scanner on a built-in screen with invented details (no delivery app needed).
-            CardLink(stringResource(R.string.order_try_sample), onTrySample)
-        }
-        // margin-top -4
-        Text(stringResource(R.string.order_share_hint), style = HomeType.hint, color = c.hint, modifier = Modifier.pullUp(4.dp))
+        if (order.isDemo && setAside != null) CardLink(backToOrderLabel(setAside), onRestore)
+        if (demo) Text(stringResource(R.string.order_share_hint), style = HomeType.hint, color = c.hint)
     }
 }
 

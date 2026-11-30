@@ -28,6 +28,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -87,6 +88,7 @@ class MainActivity : ComponentActivity() {
         useAppWindowBackground()
         val prefs = pillion.uiPrefs
         setContent {
+            var debugToolsUnlocked by rememberSaveable { mutableStateOf(false) }
             val themeMode by prefs.themeMode.collectAsStateWithLifecycle()
             // The ride's ViewModel belongs to the activity, so it survives switching screens.
             val ride: RideViewModel = viewModel()
@@ -98,7 +100,7 @@ class MainActivity : ComponentActivity() {
             }
             val night by rememberNight(enabled = inRide)
             // Following the system, a ride at night is always dark (light text on dark avoids glare
-            // and after-images); a theme the rider picked (Settings or the sun/moon button) wins.
+            // and after-images); a theme the rider picked in Settings wins.
             val dark = when (themeMode) {
                 ThemeMode.System -> isSystemInDarkTheme() || (inRide && night)
                 ThemeMode.Light -> false
@@ -141,11 +143,18 @@ class MainActivity : ComponentActivity() {
                                 onOpenSafety = { screen = Screen.Safety },
                                 onOpenCamera = { screen = Screen.Camera },
                                 onOpenSettings = ::openSettings,
+                                debugUnlocked = debugToolsUnlocked,
                                 viewModel = ride,
                             )
                             Screen.Earnings -> EarningsRoute(onOpenSettings = ::openSettings)
                             Screen.Safety -> SafetyRoute(onBack = { screen = Screen.Ride }, onOpenSettings = ::openSettings)
-                            Screen.Settings -> SettingsRoute(onBack = { screen = lastTab })
+                            Screen.Settings -> SettingsRoute(
+                                onBack = { screen = lastTab },
+                                onOpenRide = { screen = Screen.Ride },
+                                viewModel = ride,
+                                debugUnlocked = debugToolsUnlocked,
+                                onUnlockDebug = { debugToolsUnlocked = true },
+                            )
                             Screen.Camera -> OrderCameraRoute(
                                 onCaptured = { source, load ->
                                     pillion.scanner.scan(source, load)

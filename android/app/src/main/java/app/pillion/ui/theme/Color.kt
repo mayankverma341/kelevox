@@ -8,7 +8,7 @@ import androidx.compose.ui.graphics.Color
 
 /**
  * Pillion's colour tokens, taken from the glass-orb design (design/pillion-glass-orb-handoff.html):
- * dark = A7 (black), light = A8 (pearl lavender). One accent, the violet-to-pink of the mic
+ * Dark charcoal-violet and light pearl lavender. One accent, the violet-to-pink of the mic
  * button; red is for safety only.
  */
 @Immutable
@@ -54,7 +54,7 @@ data class PillionColors(
     val dotThinkingGlow: Color,
     val dotSpeaking: Color,
     val dotSpeakingGlow: CssShadow,
-    /** The page: flat black (A7) or three soft gradients (A8). */
+    /** The page canvas and any background glow layers. */
     val backgroundLayers: BackgroundLayers,
 )
 
@@ -78,18 +78,19 @@ val SosCenter = Color(0xFFFF6B5E)
 val SosMid = Color(0xFFD92D20)
 val SosEdge = Color(0xFFA8160C)
 val SosShadow = CssShadow(Color(0x59FF3C28), y = 10f, blur = 28f)
+private val DarkCanvas = Color(0xFF100E17)
 
 val LightColors = PillionColors(
     isDark = false,
-    background = Color(0xFFF1EEF5),
+    background = Color(0xFFF6F5F9),
     surface = Color(0xFFFFFFFF),
     surfaceHigh = Color(0xFFEAE6F1),
     hairline = Color(0xFFE2DDEA),
     ink = Color(0xFF1A1A24),
     inkSecondary = Color(0xFF5E5B6B),
-    accent = Color(0xFF8B5CF6),
+    accent = Color(0xFF7141D1),
     onAccent = Color(0xFFFFFFFF),
-    alert = Color(0xFFD92D20),
+    alert = SosMid,
     chartBar = Color(0xFF8E8A9A),
     success = Color(0xFF17735C),
     danger = Color(0xFFB42318),
@@ -124,22 +125,22 @@ val LightColors = PillionColors(
 
 val DarkColors = PillionColors(
     isDark = true,
-    background = Color(0xFF000000),
-    surface = Color(0xFF1C1C1E),
-    surfaceHigh = Color(0xFF2C2C2E),
-    hairline = Color(0xFF2C2C2E),
-    ink = Color(0xFFFFFFFF),
-    inkSecondary = Color(0xFF8E8E93),
-    accent = Color(0xFF8B5CF6),
-    onAccent = Color(0xFFFFFFFF),
-    alert = Color(0xFFFF453A),
-    chartBar = Color(0xFF636366),
+    background = DarkCanvas,
+    surface = Color(0xFF1B1826),
+    surfaceHigh = Color(0xFF262235),
+    hairline = Color(0xFF312C42),
+    ink = Color(0xFFF6F4FA),
+    inkSecondary = Color(0xFFA9A4B8),
+    accent = Color(0xFFA78BFA),
+    onAccent = DarkCanvas,
+    alert = SosMid,
+    chartBar = Color(0xFF777086),
     success = Color(0xFF5FD4B4),
     danger = Color(0xFFFF8A7F),
     caution = Color(0xFFFFC94D),
     alertScreen = Color(0xFFB3140F),
-    glassFill = Color(0x731C1C1E),
-    glassBorder = Color(0x0AFFFFFF),
+    glassFill = Color(0xB31B1826),
+    glassBorder = Color(0xFF312C42),
     glassShadows = emptyList(),
     chipFill = Color(0x0DFFFFFF),
     chipIcon = Color(0xFFF59E0B),
@@ -152,18 +153,17 @@ val DarkColors = PillionColors(
     dotThinkingGlow = Color(0xE6A78BFA),
     dotSpeaking = Color(0xFFFFFFFF),
     dotSpeakingGlow = CssShadow(Color(0xE6FFFFFF), y = 0f, blur = 10f),
-    backgroundLayers = BackgroundLayers(top = Color(0xFF000000), bottom = Color(0xFF000000), spots = emptyList()),
+    backgroundLayers = BackgroundLayers(top = DarkCanvas, bottom = DarkCanvas, spots = emptyList()),
 )
 
 /**
- * The same tokens as Material roles, so stock components (fields, switches, sheets) match. Stock
- * "primary" is ink (readable text buttons, switches); the violet is applied by hand.
+ * The same tokens as Material roles, so stock components and custom controls use the same accents.
  */
 fun PillionColors.toColorScheme(): ColorScheme {
     val scheme = if (isDark) darkColorScheme() else lightColorScheme()
     return scheme.copy(
-        primary = ink,
-        onPrimary = background,
+        primary = accent,
+        onPrimary = onAccent,
         primaryContainer = accent,
         onPrimaryContainer = onAccent,
         secondary = ink,
@@ -174,7 +174,7 @@ fun PillionColors.toColorScheme(): ColorScheme {
         onTertiary = background,
         background = background,
         onBackground = ink,
-        surface = background,
+        surface = surface,
         onSurface = ink,
         surfaceVariant = surfaceHigh,
         onSurfaceVariant = inkSecondary,

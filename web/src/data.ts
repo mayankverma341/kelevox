@@ -126,7 +126,7 @@ export function locate(): Promise<Point & { accuracy_m: number; age_s: number }>
   });
 }
 
-export type Capabilities = { voice: boolean; maps: boolean; weather: boolean };
+export type Capabilities = { voice: boolean; maps: boolean; weather: boolean; androidInstallUrl?: string };
 
 export async function jsonApi<T>(path: string, body?: unknown, token?: string, options?: { keepalive?: boolean }): Promise<T> {
   const response = await fetch(path, body === undefined ? undefined : {

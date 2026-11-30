@@ -8,25 +8,30 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +46,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -57,9 +63,12 @@ import app.pillion.ui.components.ScreenHeader
 import app.pillion.ui.components.SectionTitle
 import app.pillion.ui.theme.Pillion
 import app.pillion.ui.theme.Space
+import kotlinx.coroutines.delay
+
+private enum class SettingsDetail { Battery, WhatsApp, DemoOrder, CrashCheck, About, Debug }
 
 @Composable
-fun SettingsRoute(onBack: () -> Unit) {
+fun SettingsRoute(onBack: () -> Unit, onOpenRide: () -> Unit, viewModel: RideViewModel, debugUnlocked: Boolean, onUnlockDebug: () -> Unit) {
     val context = LocalContext.current
     val prefs = context.pillion.uiPrefs
     val contacts = context.pillion.contacts
@@ -68,6 +77,14 @@ fun SettingsRoute(onBack: () -> Unit) {
     val subtitles by prefs.subtitles.collectAsStateWithLifecycle()
     val savedName by contacts.riderName.collectAsStateWithLifecycle()
     var name by rememberSaveable(savedName) { mutableStateOf(savedName) }
+    var detail by rememberSaveable { mutableStateOf<SettingsDetail?>(null) }
+    var versionTaps by remember { mutableIntStateOf(0) }
+    LaunchedEffect(versionTaps) {
+        if (versionTaps == 0) return@LaunchedEffect
+        delay(450)
+        versionTaps = 0
+        detail = SettingsDetail.About
+    }
     // Battery settings change outside the app; re-check on every return.
     var resumes by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumes++ }
@@ -91,7 +108,6 @@ fun SettingsRoute(onBack: () -> Unit) {
                     value = name,
                     onValueChange = { name = it },
                     label = { Text(stringResource(R.string.settings_name_field)) },
-                    supportingText = { Text(stringResource(R.string.first_run_name_note)) },
                     singleLine = true,
                     shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.weight(1f),
@@ -106,107 +122,133 @@ fun SettingsRoute(onBack: () -> Unit) {
                 )
             }
 
-            SectionTitle(stringResource(R.string.settings_theme), Modifier.padding(top = Space.m))
+            SectionTitle(stringResource(R.string.settings_theme))
             ThemeChoice(themeMode, prefs::setThemeMode)
-            Text(stringResource(R.string.settings_theme_note), style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary)
 
-            SectionTitle("Voice language", Modifier.padding(top = Space.m))
-            PillionCard {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    VoiceLanguage.entries.forEach { language ->
-                        TextButton(
-                            onClick = { prefs.setVoiceLanguage(language) },
-                            modifier = Modifier.semantics { selected = language == voiceLanguage },
-                        ) { Text(if (language == voiceLanguage) "✓  " + language.label else language.label) }
-                    }
+            SectionTitle(stringResource(R.string.settings_language))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                VoiceLanguage.entries.forEach { language ->
+                    TextButton(
+                        onClick = { prefs.setVoiceLanguage(language) },
+                        modifier = Modifier.semantics { selected = language == voiceLanguage },
+                    ) { Text(if (language == voiceLanguage) "✓  " + language.label else language.label) }
                 }
-                Text("Takes effect on your next ride.", style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary)
             }
 
-            SectionTitle(stringResource(R.string.settings_subtitles), Modifier.padding(top = Space.m))
             PillionCard {
                 Row(
-                    Modifier
-                        .fillMaxWidth()
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp)
                         .toggleable(value = subtitles, role = Role.Switch, onValueChange = prefs::setSubtitles),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(Space.m),
                 ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(stringResource(R.string.settings_subtitles_switch), style = MaterialTheme.typography.titleSmall, color = colors.ink)
-                        Text(stringResource(R.string.settings_subtitles_note), style = MaterialTheme.typography.bodyMedium, color = colors.inkSecondary)
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.settings_subtitles), style = MaterialTheme.typography.titleSmall)
+                        SettingsSubtitle(stringResource(R.string.settings_subtitles_note))
                     }
                     Switch(checked = subtitles, onCheckedChange = null)
                 }
             }
-
-            SectionTitle(stringResource(R.string.settings_calls), Modifier.padding(top = Space.m))
             AnswerCallsSwitch()
 
-            if (BuildConfig.DEBUG) {
-                SectionTitle(stringResource(R.string.whatsapp_hands_free), Modifier.padding(top = Space.m))
-                PillionCard {
+            PillionCard {
+                SettingsRow(
+                    stringResource(R.string.settings_battery),
+                    stringResource(if (batteryOk) R.string.settings_battery_ready else R.string.settings_battery_short),
+                    action = if (batteryOk) null else stringResource(R.string.fix),
+                    onClick = { detail = SettingsDetail.Battery },
+                )
+                if (BuildConfig.DEBUG) {
+                    HorizontalDivider(color = colors.hairline)
+                    SettingsRow(stringResource(R.string.whatsapp_hands_free), stringResource(R.string.settings_whatsapp_short)) { detail = SettingsDetail.WhatsApp }
+                }
+                HorizontalDivider(color = colors.hairline)
+                SettingsRow(stringResource(R.string.test_order_title), stringResource(R.string.settings_test_number_short)) { detail = SettingsDetail.DemoOrder }
+                HorizontalDivider(color = colors.hairline)
+                SettingsRow(stringResource(R.string.settings_try_crash), stringResource(R.string.settings_crash_short)) { detail = SettingsDetail.CrashCheck }
+                HorizontalDivider(color = colors.hairline)
+                SettingsRow(stringResource(R.string.settings_version, BuildConfig.VERSION_NAME), stringResource(R.string.settings_credits_short)) {
+                    when {
+                        !BuildConfig.DEBUG || debugUnlocked -> detail = SettingsDetail.About
+                        versionTaps == 4 -> {
+                            versionTaps = 0
+                            onUnlockDebug()
+                            detail = SettingsDetail.Debug
+                        }
+                        else -> versionTaps++
+                    }
+                }
+                if (BuildConfig.DEBUG && debugUnlocked) {
+                    HorizontalDivider(color = colors.hairline)
+                    SettingsRow(stringResource(R.string.debug_tools), stringResource(R.string.settings_debug_short)) { detail = SettingsDetail.Debug }
+                }
+            }
+        }
+    }
+
+    detail?.let { item ->
+        val title = when (item) {
+            SettingsDetail.Battery -> R.string.settings_battery
+            SettingsDetail.WhatsApp -> R.string.whatsapp_hands_free
+            SettingsDetail.DemoOrder -> R.string.test_order_title
+            SettingsDetail.CrashCheck -> R.string.settings_try_crash
+            SettingsDetail.About -> R.string.settings_about
+            SettingsDetail.Debug -> R.string.debug_tools
+        }
+        PillionSheet(onDismiss = { detail = null }) {
+            SectionTitle(stringResource(title))
+            when (item) {
+                SettingsDetail.Battery -> {
+                    Text(stringResource(if (batteryOk) R.string.settings_battery_ok else R.string.setup_battery))
+                    if (isColorOsFamily()) Text(stringResource(R.string.setup_battery_oem), color = colors.inkSecondary)
+                    if (!batteryOk) PillButton(stringResource(R.string.fix), { context.askToIgnoreBatteryOptimization() },
+                        container = colors.accent, content = colors.onAccent, minHeight = 48.dp)
+                }
+                SettingsDetail.WhatsApp -> {
                     Text(stringResource(R.string.whatsapp_accessibility_description), color = colors.inkSecondary)
                     TextButton(onClick = { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }) {
                         Text(stringResource(R.string.whatsapp_accessibility_open))
                     }
                 }
-            }
-
-            SectionTitle(stringResource(R.string.settings_battery), Modifier.padding(top = Space.m))
-            PillionCard {
-                Text(
-                    stringResource(if (batteryOk) R.string.settings_battery_ok else R.string.setup_battery),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.ink,
-                )
-                if (isColorOsFamily()) {
-                    Text(stringResource(R.string.setup_battery_oem), style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary)
+                SettingsDetail.DemoOrder -> DemoOrderNumber()
+                SettingsDetail.CrashCheck -> TryCrashCheck(onStarted = onOpenRide)
+                SettingsDetail.About -> {
+                    Text(stringResource(R.string.settings_version, BuildConfig.VERSION_NAME), style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.settings_about_body), color = colors.inkSecondary)
+                    Text(stringResource(R.string.settings_licences), color = colors.inkSecondary)
                 }
-                if (!batteryOk) {
-                    PillButton(
-                        stringResource(R.string.fix),
-                        onClick = { context.askToIgnoreBatteryOptimization() },
-                        container = colors.surfaceHigh,
-                        content = colors.ink,
-                        minHeight = 48.dp,
-                    )
-                }
-            }
-
-            SectionTitle(stringResource(R.string.test_order_title), Modifier.padding(top = Space.m))
-            DemoOrderNumber()
-
-            SectionTitle(stringResource(R.string.settings_try_crash), Modifier.padding(top = Space.m))
-            TryCrashCheck(onStarted = onBack)
-
-            SectionTitle(stringResource(R.string.settings_about), Modifier.padding(top = Space.m))
-            PillionCard {
-                Text(
-                    stringResource(R.string.settings_version, BuildConfig.VERSION_NAME),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colors.ink,
-                )
-                Text(stringResource(R.string.tagline), style = MaterialTheme.typography.bodyMedium, color = colors.inkSecondary)
-                Text(stringResource(R.string.settings_about_body), style = MaterialTheme.typography.bodyMedium, color = colors.inkSecondary)
-                Text(stringResource(R.string.settings_licences), style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary)
-            }
-
-            if (BuildConfig.DEBUG) {
-                SectionTitle(stringResource(R.string.settings_debug), Modifier.padding(top = Space.m))
-                PillionCard {
-                    Text(stringResource(R.string.settings_debug_backend, BuildConfig.BACKEND_URL), style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary)
-                    PillButton(
-                        stringResource(R.string.settings_debug_first_run),
-                        onClick = { prefs.setFirstRunDone(false) },
-                        container = colors.surfaceHigh,
-                        content = colors.ink,
-                        minHeight = 48.dp,
-                    )
+                SettingsDetail.Debug -> {
+                    Text(stringResource(R.string.settings_debug_backend, BuildConfig.BACKEND_URL), color = colors.inkSecondary)
+                    PillButton(stringResource(R.string.settings_debug_first_run), { prefs.setFirstRunDone(false) },
+                        container = colors.surfaceHigh, content = colors.ink, minHeight = 48.dp)
+                    DebugSafetyCard(viewModel, rideActive = viewModel.uiState.value.rideActive)
+                    DebugScanCard { source, load -> viewModel.scanImage(source, load); onOpenRide() }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun SettingsRow(title: String, subtitle: String, action: String? = null, onClick: () -> Unit) {
+    val colors = Pillion.colors
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick).padding(vertical = Space.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Space.s),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = colors.ink)
+            SettingsSubtitle(subtitle)
+        }
+        if (action != null) Text(action, style = MaterialTheme.typography.labelMedium, color = colors.accent,
+            modifier = Modifier.background(colors.surfaceHigh, MaterialTheme.shapes.small).padding(horizontal = Space.s, vertical = Space.xs))
+    }
+}
+
+@Composable
+private fun SettingsSubtitle(text: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = Pillion.colors.inkSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 /** The permissions "Answer calls by voice" needs: call state, the caller's number, answer / decline. */
@@ -249,7 +291,7 @@ private fun AnswerCallsSwitch() {
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(stringResource(R.string.settings_calls_switch), style = MaterialTheme.typography.titleSmall, color = colors.ink)
-                Text(stringResource(R.string.settings_calls_note), style = MaterialTheme.typography.bodyMedium, color = colors.inkSecondary)
+                SettingsSubtitle(stringResource(R.string.settings_calls_note))
             }
             Switch(checked = on, onCheckedChange = null)
         }
@@ -299,7 +341,7 @@ private fun DemoOrderNumber() {
  * Exercises the detector and alert countdown on a synthetic trace, without contacting anyone.
  */
 @Composable
-private fun TryCrashCheck(onStarted: () -> Unit) {
+internal fun TryCrashCheck(onStarted: () -> Unit, canStart: () -> Boolean = { true }) {
     val context = LocalContext.current
     val safety = context.pillion.safety
     val safetyState by safety.state.collectAsStateWithLifecycle()
@@ -311,6 +353,7 @@ private fun TryCrashCheck(onStarted: () -> Unit) {
         PillButton(
             stringResource(R.string.settings_try_crash_button),
             onClick = {
+                if (!canStart()) return@PillButton
                 if (safety.simulateCrash()) onStarted() else needsRide = true
             },
             enabled = safetyState == SafetyState.Idle,

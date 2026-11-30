@@ -443,7 +443,7 @@ object OrderParser {
         "number", "contact", "customer", "restaurant", "store", "shop", "address", "name", "status", "ready", "preparing",
         "trip", "back", "next", "home", "menu", "settings", "profile", "rating", "tip", "collect", "qty", "eta", "mark",
         "go", "ok", "done", "sms", "whatsapp", "new", "pending", "active", "completed", "location", "hindi", "english",
-        "apartment", "apartments", "house",
+        "apartment", "apartments", "house", "delivering",
     )
 
     private fun findName(rows: List<Row>): Field? {
@@ -477,20 +477,25 @@ object OrderParser {
             val heading = row.label ?: continue
             if (heading.section != Section.Customer || heading.value.isNotEmpty()) continue
             rows.drop(row.index + 1).take(3).takeWhile { it.label == null }
-                .firstOrNull { addressScore(it.text) == 0 && !it.text.any(Char::isDigit) }
-                ?.let { cleanName(it.text) }
+                .firstNotNullOfOrNull { row ->
+                    if (addressScore(row.text) == 0 && row.text.none(Char::isDigit)) cleanName(row.text) else null
+                }
                 ?.let { return Field(it, Confidence.Medium) }
         }
         return null
     }
 
     private val NAME_WORD = Regex("""^(\p{L}[\p{L}'\-]*\.?|[ऀ-ॿ]+)$""")
+    private val MAP_UI_STOPWORDS = setOf("you are here", "customer", "delivering", "mark delivered", "order summary", "help", "call", "chat", "apartment")
+    private val MINUTES_LEFT = Regex("""^\d+\s*min(?:s|utes)?\s*left$""")
 
     /** A person's name: 1–4 words of letters, not an app's button or heading. Trailing "★4.8", "Call" dropped. */
     private fun cleanName(raw: String): String? {
         val words = raw.replace('।', ' ').split(Regex("""\s+""")).filter { it.isNotBlank() }.toMutableList()
-        if (words.map(::norm) == listOf("you", "are", "here").map(::norm)) return null
+        val phrase = words.joinToString(" ", transform = ::norm)
+        if (phrase in MAP_UI_STOPWORDS || MINUTES_LEFT.matches(phrase)) return null
         while (words.isNotEmpty() && (words.last().none { it.isLetter() } || norm(words.last()) in UI_WORDS)) words.removeAt(words.lastIndex)
+        if (words.joinToString(" ", transform = ::norm) in MAP_UI_STOPWORDS) return null
         if (words.isEmpty() || words.size > 4) return null
         if (words.any { !NAME_WORD.matches(it) || norm(it) in UI_WORDS }) return null
         if (words.none { w -> w.count { it.isLetter() || it in 'ऀ'..'ॿ' } >= 2 }) return null

@@ -104,7 +104,7 @@ private fun WeekChart(week: EarningsWeek, onSelect: (Int) -> Unit) {
                 selected -> colors.ink
                 else -> colors.chartBar
             }
-            val label = if (today) stringResource(R.string.today_short) else DateFormat.format("EEE", day.dayStart).toString()
+            val label = DateFormat.format("EEE", day.dayStart).toString()
             val description = stringResource(
                 R.string.earnings_bar_description,
                 DateFormat.format("EEEE d MMMM", day.dayStart),

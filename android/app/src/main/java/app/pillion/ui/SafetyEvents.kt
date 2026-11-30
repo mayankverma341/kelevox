@@ -5,7 +5,6 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -19,7 +18,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import app.pillion.R
 import app.pillion.data.EarningsDb
@@ -54,21 +57,25 @@ fun SafetyEventRow(event: EarningsDb.SafetyEvent, modifier: Modifier = Modifier,
     val colors = Pillion.colors
     val look = lookOf(event.kind)
     val tint = look.tint(colors)
-    Row(modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Box(Modifier.size(40.dp).background(tint.copy(alpha = 0.14f), CircleShape), contentAlignment = Alignment.Center) {
-            Icon(painterResource(look.icon), contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+    val label = stringResource(look.label)
+    val reason = if (event.kind == "sos_failed") {
+        val message = event.note.replace(Regex("^SOS not sent(?:\\s*[:·-]\\s*|$)", RegexOption.IGNORE_CASE), "")
+        if (message.equals("no emergency contact", ignoreCase = true)) stringResource(R.string.safety_no_contact_short) else message
+    } else event.note
+    val time = android.text.format.DateFormat.getTimeFormat(LocalContext.current).format(Date(event.at))
+    val date = if (daysAgo(event.at) == 0) time else whenText(event.at)
+    Row(modifier.semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(Space.s),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(34.dp).background(tint.copy(alpha = 0.14f), CircleShape), contentAlignment = Alignment.Center) {
+            Icon(painterResource(look.icon), contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(look.label), style = MaterialTheme.typography.titleSmall, color = colors.ink, modifier = Modifier.weight(1f, fill = false))
-                if (event.seeded) Tag(stringResource(R.string.sample))
-            }
-            Text(whenText(event.at), style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary)
-            if (showNote && event.note.isNotBlank()) {
-                // Notes can be long (an SOS lists every contact and the map link): two lines are enough here.
-                Text(event.note, style = MaterialTheme.typography.bodyMedium, color = colors.inkSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-        }
+        Text(buildAnnotatedString {
+            append(label)
+            if (showNote && reason.isNotBlank()) withStyle(SpanStyle(color = colors.inkSecondary)) { append(" · $reason") }
+        }, style = MaterialTheme.typography.titleSmall, color = colors.ink, modifier = Modifier.weight(1f),
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (event.seeded) Tag(stringResource(R.string.sample))
+        Text(date, style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary)
     }
 }
 

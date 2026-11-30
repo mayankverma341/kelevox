@@ -4,6 +4,7 @@ import android.graphics.BitmapFactory
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -21,6 +22,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -232,6 +235,8 @@ private fun OrderReviewForm(review: ScanState.Review, onConfirm: (OrderDraft) ->
     var address by rememberSaveable(review) { mutableStateOf(initial.address) }
     var earning by rememberSaveable(review) { mutableStateOf("") }
     val fieldShape = MaterialTheme.shapes.medium
+    val caution = OutlinedTextFieldDefaults.colors(focusedBorderColor = colors.caution, unfocusedBorderColor = colors.caution)
+    val normal = OutlinedTextFieldDefaults.colors()
 
     Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         Text(
@@ -261,6 +266,7 @@ private fun OrderReviewForm(review: ScanState.Review, onConfirm: (OrderDraft) ->
         onValueChange = { name = it },
         label = { Text(stringResource(R.string.order_field_name)) },
         supportingText = hint(parsed.customerName, edited = name != initial.name),
+        colors = if (name.isBlank() || (name == initial.name && parsed.customerName?.confidence != Confidence.High)) caution else normal,
         singleLine = true,
         shape = fieldShape,
         modifier = Modifier.fillMaxWidth(),
@@ -275,6 +281,7 @@ private fun OrderReviewForm(review: ScanState.Review, onConfirm: (OrderDraft) ->
             parsed.callButtonOnly && phone.isBlank() -> note(stringResource(R.string.order_call_button_note))
             else -> hint(parsed.customerPhone, edited = phone != initial.phone, quietWhenMissing = parsed.phoneNumbers.isNotEmpty())
         },
+        colors = if (phone.isBlank() || (phone == initial.phone && parsed.customerPhone?.confidence != Confidence.High)) caution else normal,
         singleLine = true,
         shape = fieldShape,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
@@ -317,6 +324,7 @@ private fun OrderReviewForm(review: ScanState.Review, onConfirm: (OrderDraft) ->
         onValueChange = { address = it },
         label = { Text(stringResource(R.string.order_field_address)) },
         supportingText = hint(parsed.dropAddress, edited = address != initial.address),
+        colors = if (address.isBlank() || (address == initial.address && parsed.dropAddress?.confidence != Confidence.High)) caution else normal,
         minLines = 2,
         maxLines = 4,
         shape = fieldShape,
@@ -334,26 +342,23 @@ private fun OrderReviewForm(review: ScanState.Review, onConfirm: (OrderDraft) ->
     )
 
     val draft = OrderDraft(name, phone, address, earning, initial.orderId, parsed.maskedPhone)
-    Row(horizontalArrangement = Arrangement.spacedBy(Space.m), modifier = Modifier.padding(top = Space.s, bottom = Space.s)) {
-        PillButton(
-            stringResource(R.string.cancel),
-            onCancel,
-            container = colors.surfaceHigh,
-            content = colors.ink,
-            minHeight = 64.dp,
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.weight(1f),
-        )
-        PillButton(
-            stringResource(R.string.order_set),
-            { onConfirm(draft) },
-            enabled = !draft.isBlank,
-            container = colors.accent,
-            content = colors.onAccent,
-            minHeight = 64.dp,
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.weight(2f),
-        )
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = Space.s)) {
+        val stacked = maxWidth < 240.dp * LocalDensity.current.fontScale
+        val cancel: @Composable (Modifier) -> Unit = { modifier ->
+            PillButton(stringResource(R.string.cancel), onCancel, modifier, container = colors.surfaceHigh,
+                content = colors.ink, minHeight = 60.dp, horizontalPadding = Space.s, singleLine = true)
+        }
+        val save: @Composable (Modifier) -> Unit = { modifier ->
+            PillButton(stringResource(R.string.order_set), { onConfirm(draft) }, modifier, enabled = !draft.isBlank,
+                container = colors.accent, content = colors.onAccent, minHeight = 60.dp, horizontalPadding = Space.s, singleLine = true)
+        }
+        if (stacked) Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+            save(Modifier.fillMaxWidth())
+            cancel(Modifier.fillMaxWidth())
+        } else Row(horizontalArrangement = Arrangement.spacedBy(Space.m)) {
+            cancel(Modifier.weight(1f))
+            save(Modifier.weight(1f))
+        }
     }
 }
 
@@ -361,7 +366,7 @@ private fun OrderReviewForm(review: ScanState.Review, onConfirm: (OrderDraft) ->
 @Composable
 private fun hint(field: Field?, edited: Boolean, quietWhenMissing: Boolean = false): (@Composable () -> Unit)? = when {
     edited -> null
-    field == null || field.confidence == Confidence.Low -> if (quietWhenMissing) null else note(stringResource(R.string.order_type_missing))
+    field == null || field.confidence == Confidence.Low -> if (quietWhenMissing) null else note(stringResource(R.string.order_type_missing), Pillion.colors.caution)
     field.confidence == Confidence.Medium -> note(stringResource(R.string.order_check_this), Pillion.colors.caution)
     else -> null
 }

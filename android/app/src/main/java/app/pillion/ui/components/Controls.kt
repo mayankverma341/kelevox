@@ -91,6 +91,7 @@ fun PillButton(
     style: TextStyle = MaterialTheme.typography.labelLarge,
     border: BorderStroke? = null,
     horizontalPadding: Dp = Space.l,
+    singleLine: Boolean = false,
 ) {
     Surface(
         onClick = onClick,
@@ -107,7 +108,7 @@ fun PillButton(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (icon != null) Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(if (minHeight >= 72.dp) 28.dp else 22.dp))
-            Text(text, style = style, textAlign = TextAlign.Center)
+            Text(text, style = style, textAlign = TextAlign.Center, softWrap = !singleLine, maxLines = if (singleLine) 1 else Int.MAX_VALUE)
         }
     }
 }
@@ -125,7 +126,7 @@ fun ScreenHeader(title: String, onBack: (() -> Unit)? = null, onOpenSettings: ((
         if (onBack != null) RoundIconButton(R.drawable.ic_arrow_back, stringResource(R.string.back), onBack)
         Text(
             title,
-            style = MaterialTheme.typography.headlineMedium,
+            style = MaterialTheme.typography.headlineLarge,
             color = Pillion.colors.ink,
             modifier = Modifier
                 .weight(1f)

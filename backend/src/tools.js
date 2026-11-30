@@ -592,7 +592,8 @@ export async function runTool(ride, name, args) {
     ({ body, line } = await handler(ctx, args ?? {}));
   } catch (error) {
     ({ status, body } = toolFailure(error));
-    line = `✗ ${ctx.label ?? TOOL_LABELS[name] ?? name.replace(/([a-z])([A-Z])/g, '$1 $2')}: ${body.error.replaceAll('_', ' ')}`;
+    const reason = body.error === 'no_active_navigation' ? 'Start directions first' : body.error.replaceAll('_', ' ');
+    line = `✗ ${ctx.label ?? TOOL_LABELS[name] ?? 'Voice action'} · ${reason}`;
   }
   if (line) notifyRider(ride, line, status === 200);
   logTool(ride, turn, name, status === 200 ? 'ok' : body.error, startedAt, ctx);
@@ -696,6 +697,11 @@ const describePending = (p) =>
 
 const TOOL_LABELS = {
   getNextDropEta: 'ETA',
+  getPendingDeliveries: 'Queue',
+  getActiveDelivery: 'Order',
+  getCurrentTime: 'Time',
+  getCurrentLocation: 'Location',
+  controlNavigation: 'Navigation',
   findNearby: 'Nearby',
   getEarnings: 'Earnings',
   getWeather: 'Weather',
