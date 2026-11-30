@@ -64,7 +64,6 @@ function App() {
   const session = useRef<VoiceSession>(undefined);
   const voiceStart = useRef<AbortController>(undefined);
   const stopRecognition = useRef<() => void>(undefined);
-  const connecting = useRef(false);
   const voiceHost = useRef<HTMLDialogElement>(null);
   const imagePicker = useRef<HTMLInputElement>(null);
   const currentOrder = orders.find(order => order.id === selected) ?? orders[0];
@@ -104,13 +103,28 @@ function App() {
   }, [active, elapsed, sessionMode, language]);
   useEffect(() => {
     const stopOnPageExit = () => {
-      voiceStart.current?.abort();
+      const pendingStart = voiceStart.current;
+      voiceStart.current = undefined;
+      pendingStart?.abort();
       stopRecognition.current?.();
-      void session.current?.stop();
+      stopRecognition.current = undefined;
+      const previous = session.current;
+      session.current = undefined;
+      void previous?.stop();
+    };
+    const restorePage = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      setSessionMode('idle');
+      setStatus('Ready');
+      setMuted(false);
+      setActiveRoute(undefined);
+      setDraft(undefined);
     };
     window.addEventListener('pagehide', stopOnPageExit);
+    window.addEventListener('pageshow', restorePage);
     return () => {
       window.removeEventListener('pagehide', stopOnPageExit);
+      window.removeEventListener('pageshow', restorePage);
       stopOnPageExit();
     };
   }, []);
@@ -342,8 +356,7 @@ function App() {
   }
 
   async function startRide() {
-    if (connecting.current || sessionMode === 'live') return;
-    connecting.current = true;
+    if (voiceStart.current || sessionMode === 'live') return;
     const controller = new AbortController();
     voiceStart.current = controller;
     setTab('Ride');
@@ -360,7 +373,7 @@ function App() {
       controller.signal.throwIfAborted();
       setCapabilities(available);
       if (!available.voice) throw new Error('The server reports live voice is unavailable.');
-      session.current = await startLiveVoice({
+      const opened = await startLiveVoice({
         line: addLine, subtitle: addSubtitle, shouldTranslate: () => context.current.captions,
         device: handleLiveDevice, status: setStatus,
         ended: () => {
@@ -372,6 +385,11 @@ function App() {
           setNotice('The voice session ended. Tap Start ride to reconnect.');
         },
       }, language, controller.signal);
+      if (controller.signal.aborted) {
+        await opened.stop();
+        return;
+      }
+      session.current = opened;
       setSessionMode('live');
     } catch (error) {
       if (controller.signal.aborted) return;
@@ -381,7 +399,6 @@ function App() {
       setNotice('Live voice could not connect. ' + detail + ' Tap Start ride to retry.');
     } finally {
       if (voiceStart.current === controller) voiceStart.current = undefined;
-      connecting.current = false;
     }
   }
 

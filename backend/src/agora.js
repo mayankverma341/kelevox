@@ -38,7 +38,9 @@ const agoraClient = () =>
   }));
 
 // Agents started by this process, so they can be stopped if the server shuts down.
-const activeAgents = new Set();
+const activeAgents = new Map();
+const AGENT_CHECK_MS = 60_000;
+const STOP_RETRY_MS = 15_000;
 
 export const activeAgentCount = () => activeAgents.size;
 
@@ -216,31 +218,86 @@ export async function startRide({ platform = 'android', language = 'hinglish', h
 
 /** Starts an agent in the ride's channel that only listens to the rider. Returns its id. */
 async function startAgent(ride, resumed) {
+  const expiresIn = Math.max(60, config.tokenExpirySeconds - Math.floor((Date.now() - ride.startedAt) / 1000));
   const session = buildAgent(ride, resumed).createSession({
     name: `${ride.channel}${resumed ? `-r${Date.now() % 100_000}` : ''}`,
     channel: ride.channel,
     agentUid: config.agora.agentUid,
     remoteUids: [String(ride.uid)],
     idleTimeout: 30,
-    expiresIn: Math.max(60, config.tokenExpirySeconds - Math.floor((Date.now() - ride.startedAt) / 1000)),
+    expiresIn,
   });
   const agentId = await session.start();
   ride.agentId = agentId;
   ride.agentIds.add(agentId);
   ride.session = session;
-  activeAgents.add(agentId);
+  const tracked = { ride, session, expiresAt: Date.now() + expiresIn * 1000 };
+  activeAgents.set(agentId, tracked);
   agentStarted(agentId);
+  scheduleAgentCheck(agentId, tracked);
   return agentId;
+}
+
+function retireAgent(agentId, tracked, stoppedAt) {
+  if (activeAgents.get(agentId) !== tracked) return;
+  clearTimeout(tracked.timer);
+  activeAgents.delete(agentId);
+  agentStopped(agentId, stoppedAt);
+  if (tracked.ride.agentId === agentId) {
+    tracked.ride.agentId = null;
+    tracked.ride.session = null;
+  }
+}
+
+function scheduleAgentCheck(agentId, tracked) {
+  clearTimeout(tracked.timer);
+  if (activeAgents.get(agentId) !== tracked) return;
+  tracked.timer = setTimeout(async () => {
+    if (Date.now() >= tracked.expiresAt) {
+      retireAgent(agentId, tracked, tracked.expiresAt);
+      return;
+    }
+    try {
+      if (tracked.stopRequested) {
+        await stopAgent(agentId);
+      } else {
+        const info = await tracked.session.getInfo();
+        if (info.status === 'STOPPED' || info.status === 'FAILED') {
+          const stoppedAt = Number.isFinite(info.stop_ts) && info.stop_ts > 0 ? info.stop_ts * 1000 : undefined;
+          retireAgent(agentId, tracked, stoppedAt);
+        }
+      }
+    } catch (error) {
+      if (error?.statusCode === 404) retireAgent(agentId, tracked);
+    } finally {
+      scheduleAgentCheck(agentId, tracked);
+    }
+  }, Math.max(0, Math.min(tracked.expiresAt - Date.now(), tracked.stopRequested ? tracked.retryDelay ?? STOP_RETRY_MS : AGENT_CHECK_MS)));
+  tracked.timer.unref();
 }
 
 /** Stops one agent and counts its minutes towards the day's cap. */
 async function stopAgent(agentId) {
-  try {
-    await agoraClient().stopAgent(agentId);
-  } finally {
-    activeAgents.delete(agentId);
-    agentStopped(agentId);
-  }
+  const tracked = activeAgents.get(agentId);
+  if (!tracked) return;
+  if (tracked.stopping) return tracked.stopping;
+  tracked.stopRequested = true;
+  tracked.stopping = (async () => {
+    try {
+      await agoraClient().stopAgent(agentId);
+      retireAgent(agentId, tracked);
+    } catch (error) {
+      if (error?.statusCode === 404) retireAgent(agentId, tracked);
+      else {
+        tracked.retryDelay = Math.min((tracked.retryDelay ?? STOP_RETRY_MS / 2) * 2, AGENT_CHECK_MS);
+        throw error;
+      }
+    } finally {
+      tracked.stopping = null;
+      scheduleAgentCheck(agentId, tracked);
+    }
+  })();
+  return tracked.stopping;
 }
 
 const TIME_UP_LINE_MS = 7000; // the time-up line: first audio ~1–1.5 s + ~5 s of speech
@@ -350,5 +407,5 @@ export async function stopRide(agentId) {
 }
 
 export async function stopAllRides() {
-  await Promise.allSettled([...activeAgents].map((id) => stopRide(id)));
+  await Promise.allSettled([...activeAgents.keys()].map((id) => stopRide(id)));
 }

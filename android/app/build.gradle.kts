@@ -54,8 +54,8 @@ android {
         applicationId = "app.kelevox"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
-        versionName = "1.1.5"
+        versionCode = 8
+        versionName = "1.1.6"
 
         buildConfigField("String", "APP_KEY", "\"$appKey\"")
         buildConfigField("boolean", "NAVIGATION_CONFIGURED", navigationKey.isNotBlank().toString())

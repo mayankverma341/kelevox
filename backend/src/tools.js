@@ -264,9 +264,7 @@ const handlers = {
       return { body: { status: 'readback_queued_awaiting_approval' }, line: null };
     }
     // An edit invalidates the previous draft before any provider or device call.
-    const version = (ride.draftVersion ?? 0) + 1;
-    ride.draftVersion = version;
-    ride.pendingAction = null;
+    const version = beginDraft(ride);
     const order = number ? { customer_name: 'number ending ' + number.slice(-4) }
       : await prefetchedOr(ctx, 'order', () => askPhone(ride, 'order'));
     if (ride.platform === 'android' && order.sample_order) throw new ToolError(409, 'sample_order');
@@ -298,7 +296,9 @@ const handlers = {
     if (Date.now() - (ride.turn?.at ?? 0) < 5000 && spokenPhoneNumber(ride.turn.text)) {
       return handlers.prepareNumberCall(ctx);
     }
+    const version = beginDraft(ride);
     const order = await prefetchedOr(ctx, 'order', () => askPhone(ride, 'order'));
+    if (ride.draftVersion !== version) throw new ToolError(409, 'draft_changed');
     if (order.sample_order) throw new ToolError(409, 'sample_order');
     const name = String(order.customer_name ?? '').trim().split(/\s+/)[0] || 'customer';
     ride.pendingAction = { kind: 'call', customerName: name, orderRef: order.order_ref, at: Date.now() };
@@ -316,7 +316,7 @@ const handlers = {
       return { body: { status: 'readback_queued_awaiting_approval' }, line: null };
     }
     if (!ride.session) throw new ToolError(409, 'voice_offline');
-    ride.pendingAction = null;
+    const version = beginDraft(ride);
     const digits = [...number.slice(1)].join(' ');
     const hindi = replyLanguage(ride.turn, ride.language)?.startsWith('Hindi');
     try {
@@ -324,17 +324,18 @@ const handlers = {
     } catch {
       throw new ToolError(424, 'call_readback_unavailable');
     }
+    if (ride.draftVersion !== version) throw new ToolError(409, 'draft_changed');
     ride.pendingAction = { kind: 'call', number, customerName: 'number ending ' + number.slice(-4), at: Date.now() };
     return { body: { status: 'readback_queued_awaiting_approval' }, line: 'Call ending ' + number.slice(-4) + ' · waiting for yes' };
   },
 
   async confirmPendingAction(ctx, { answer }) {
     const { ride } = ctx;
-    const existing = await reuseApproval(ctx);
+    const existing = await reuseApproval(ctx, undefined, true);
     if (existing) return existing;
     const pending = ride.pendingAction;
     if (!pending || Date.now() - pending.at > PENDING_ACTION_TTL_MS) {
-      const raced = await reuseApproval(ctx);
+      const raced = await reuseApproval(ctx, undefined, true);
       if (raced) return raced;
       ride.pendingAction = null;
       throw new ToolError(409, 'nothing_to_confirm');
@@ -348,6 +349,10 @@ const handlers = {
 
     const turn = await waitForRiderTurn(ride, turn => turn.at >= pending.at);
     ctx.gate = 'explicit_rider_confirmation';
+    if (ride.pendingAction !== pending) {
+      const raced = await reuseApproval(ctx, undefined, true);
+      if (raced) return raced;
+    }
     if (!turn || !isExplicitApproval(turn.text, pending.kind) || ride.incomingCall) {
       throw new ToolError(409, 'rider_did_not_clearly_confirm');
     }
@@ -415,11 +420,21 @@ async function recentPhoneNumber(ride) {
   return number;
 }
 
-async function reuseApproval({ ride, commandTurn }, kind) {
+function beginDraft(ride) {
+  ride.pendingAction = null;
+  ride.draftVersion = (ride.draftVersion ?? 0) + 1;
+  return ride.draftVersion;
+}
+
+async function reuseApproval({ ride, commandTurn }, kind, allowDelayedConfirmation = false) {
   const handled = ride.lastApproval;
-  if (!handled || (handled.turn !== ride.turn && handled.turn !== commandTurn)) return null;
+  if (!handled || handled.version !== ride.draftVersion) return null;
+  const sameTurn = handled.turn === ride.turn || handled.turn === commandTurn;
+  const lateConfirmation = allowDelayedConfirmation && !ride.pendingAction && Date.now() - handled.turn.at < 20_000;
+  if (!sameTurn && !lateConfirmation) return null;
   if (kind && kind !== handled.kind) throw new ToolError(409, 'approval_already_used');
-  return { body: await handled.result, line: null };
+  const body = await handled.result;
+  return { body: sameTurn ? body : { ...body, previous_action: true }, line: null };
 }
 
 function approveOnce(ride, pending, turn, cancelled = false) {
@@ -445,7 +460,7 @@ function approveOnce(ride, pending, turn, cancelled = false) {
     notifyRider(ride, line);
     return body;
   })();
-  ride.lastApproval = { turn, kind: pending.kind, result };
+  ride.lastApproval = { turn, kind: pending.kind, version: ride.draftVersion, result };
   result.catch(error => notifyRider(ride, 'Action failed · ' + toolFailure(error).body.error.replaceAll('_', ' '), false));
   return result;
 }

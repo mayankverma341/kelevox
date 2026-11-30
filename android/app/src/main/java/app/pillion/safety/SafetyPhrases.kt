@@ -3,7 +3,7 @@ package app.pillion.safety
 import java.util.Locale
 
 /** The rider's language, for what Pillion says itself in a safety alert. */
-enum class RiderLanguage { Hindi, English, Unknown }
+enum class RiderLanguage { Hindi, English, Kannada, Marathi, Unknown }
 
 /** What the rider's spoken reply during an alert means. */
 enum class Reply { Cancel, Help, Unclear }
@@ -98,11 +98,13 @@ object SafetyPhrases {
  * What Pillion says itself during a safety alert, in Hindi (Devanagari) and English. English lines
  * spell numbers out: the agent's voice (Sarvam, hi-IN) reads digits in Hindi even in English text.
  */
-data class SafetyLine(val hindi: String, val english: String) {
+data class SafetyLine(val hindi: String, val english: String, val kannada: String? = null, val marathi: String? = null) {
     /** Unknown language: Hindi (most riders speak it) then English. */
     fun forLanguage(language: RiderLanguage): String = when (language) {
         RiderLanguage.Hindi -> hindi
         RiderLanguage.English -> english
+        RiderLanguage.Kannada -> kannada ?: english
+        RiderLanguage.Marathi -> marathi ?: english
         RiderLanguage.Unknown -> "$hindi $english"
     }
 

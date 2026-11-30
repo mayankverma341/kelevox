@@ -28,8 +28,8 @@ import {
   rideCallAllowed,
   translateAllowed,
 } from './limits.js';
-import { answerFromPhone, newestRide, rideForToken } from './rides.js';
-import { callEndedThink, callRingingThink } from './prompt.js';
+import { acceptCallEvent, answerFromPhone, newestRide, rideForToken } from './rides.js';
+import { callEndedThink, callRingingThink, callVoiceLanguage } from './prompt.js';
 import { onRiderTurn, replyLanguage, runTool } from './tools.js';
 import { toEnglish } from './translate.js';
 
@@ -242,6 +242,8 @@ app.post(
     const state = req.body?.state;
     const tag = `[call] ride=${ride.channel.slice(-6)}`;
     if (state !== 'ringing' && state !== 'ended') return res.status(400).json({ error: 'state must be ringing or ended' });
+    if (!acceptCallEvent(ride, req.body?.call_id, state)) return res.json({ ok: true });
+    const language = callVoiceLanguage(ride.language, replyLanguage(ride.turn, ride.language));
     if (state === 'ended') {
       const call = ride.incomingCall;
       ride.incomingCall = null;
@@ -249,7 +251,7 @@ app.post(
       console.log(`${tag} ended${call ? ` ${Math.round((Date.now() - call.at) / 1000)} s after ringing` : ''} (${answered ? 'answered' : 'not answered'})`);
       // Back from a call the rider took: one short line. Declined or missed: nothing to say.
       if (answered && ride.session) {
-        await ride.session.think(callEndedThink((replyLanguage(ride.turn) ?? (ride.language === 'en-IN' ? 'English only' : '')) === 'English only')).catch((error) => console.warn(`${tag} ended think failed: ${describe(error)}`));
+        await ride.session.think(callEndedThink(language)).catch((error) => console.warn(`${tag} ended think failed: ${describe(error)}`));
       }
       return res.json({ ok: true });
     }
@@ -263,7 +265,7 @@ app.post(
     const startedAt = Date.now();
     try {
       // Ask now, whatever Kelevox is doing; the ringtone mustn't cut the question off.
-      await ride.session.think(callRingingThink(call, (replyLanguage(ride.turn) ?? (ride.language === 'en-IN' ? 'English only' : '')) === 'English only'), {
+      await ride.session.think(callRingingThink(call, language), {
         on_listening_action: 'interrupt',
         on_thinking_action: 'interrupt',
         on_speaking_action: 'interrupt',

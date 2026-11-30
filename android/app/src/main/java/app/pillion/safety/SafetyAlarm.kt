@@ -144,6 +144,12 @@ class SafetyAlarm(context: Context) {
         val engine = tts?.takeIf { ttsReady } ?: return false
         engine.setAudioAttributes(if (duringCall) alarmAttributes else speechAttributes)
         val parts = when {
+            language == RiderLanguage.Kannada || language == RiderLanguage.Marathi -> {
+                val (text, locale) = if (language == RiderLanguage.Kannada) line.kannada to Locale.forLanguageTag("kn-IN")
+                    else line.marathi to Locale.forLanguageTag("mr-IN")
+                if (text != null && engine.isLanguageAvailable(locale) >= TextToSpeech.LANG_AVAILABLE) listOf(text to locale)
+                else listOf(line.english to ENGLISH)
+            }
             language == RiderLanguage.English || !hindiVoice -> listOf(line.english to ENGLISH)
             language == RiderLanguage.Hindi -> listOf(line.hindi to HINDI)
             else -> listOf(line.hindi to HINDI, line.english to ENGLISH)

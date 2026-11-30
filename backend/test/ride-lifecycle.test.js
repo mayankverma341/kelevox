@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { config } from '../src/config.js';
 import { linkFor, registerLink, riderIsOk, updateLocation } from '../src/guardian.js';
-import { clientIp, rateLimiter, reserveRideStart } from '../src/limits.js';
+import { agentStarted, agentStopped, clientIp, rateLimiter, reserveRideStart, usageToday } from '../src/limits.js';
 import { guidanceRoute, placesNear, reverseLocation } from '../src/maps/index.js';
+import { acceptCallEvent } from '../src/rides.js';
 
 test('ride slots and daily usage are reserved before provider start completes', () => {
   config.limits.maxConcurrentRides = 1;
@@ -44,6 +45,26 @@ test('cancelled Guardian registration stays closed and new SOS updates only its 
   riderIsOk(ride, second);
   assert.ok(linkFor(second).riderOkAt);
   assert.equal(linkFor(third).riderOkAt, null);
+});
+
+test('an end event received first blocks delayed ringing and duplicate end events', () => {
+  const ride = {};
+  assert.equal(acceptCallEvent(ride, 1, 'ended'), true);
+  assert.equal(acceptCallEvent(ride, 1, 'ringing'), false);
+  assert.equal(acceptCallEvent(ride, 1, 'ended'), false);
+  assert.equal(acceptCallEvent(ride, 2, 'ringing'), true);
+  assert.equal(acceptCallEvent(ride, 2, 'ended'), true);
+  assert.equal(acceptCallEvent(ride, 1, 'ended'), false);
+});
+
+test('only time after IST midnight counts toward the new day', (t) => {
+  const midnight = Date.parse('2026-11-30T18:30:00Z');
+  t.mock.method(Date, 'now', () => midnight - 60_000);
+  agentStarted('overnight');
+  Date.now.mock.mockImplementation(() => midnight + 120_000);
+  assert.equal(usageToday().agentMinutes, 2);
+  agentStopped('overnight', midnight + 60_000);
+  assert.equal(usageToday().agentMinutes, 1);
 });
 
 test('Google mode supplies web instructions, reverse geocoding and human-readable place queries', async (t) => {

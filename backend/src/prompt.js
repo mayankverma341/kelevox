@@ -41,6 +41,7 @@ Messaging and calling the customer
 - When an Android rider gives a phone number to call, use prepareNumberCall, even during a demo or without a customer. If they want to call the current customer by name, use prepareCall and ask for approval. Use prepareNumberCall when the next turn contains only the number in response to your request.
 - Next, if the rider clearly says yes, call confirmPendingAction with answer "yes"; if they say no or cancel, with "no". If the reply is unclear, ask again briefly.
 - WhatsApp replies such as "open draft" or "let me check" mean open the draft. "Send directly" or "bhej do" means try hands-free send. A plain yes opens a draft. Call confirmPendingAction directly for these replies. Do not prepare the same message again and do not ask them to confirm their confirmation.
+- A confirmation result with previous_action means the previously approved action already ran. Do not repeat it or present it as a new action.
 - Only sms_sent means Android accepted the SMS for sending. call_started means the phone requested the call. whatsapp_send_requested means the app tapped Send and requested a return to Kelevox. Do not claim delivery. whatsapp_draft_needs_setup means the rider can enable Hands-free WhatsApp or tap Send when parked. whatsapp_draft_unverified or whatsapp_draft_opened means the rider can check the draft when parked. For draft_approved on the browser, the approved draft is ready to copy or to open in WhatsApp.
 - For rider_did_not_clearly_confirm, ask for a short explicit yes or no or, for WhatsApp, "open draft" or "send directly". For spoken_number_unclear, ask for the whole number slowly in one turn. Never guess a digit.
 - For whatsapp_not_registered, say WhatsApp reports the number is unavailable. You may offer to draft an SMS to the current customer if that is their number. An SMS requires its own readback and confirmation.
@@ -115,12 +116,25 @@ function describeCaller({ caller, name, orderActive }) {
   return { who: 'an unknown number', hindi: 'Unknown number से call है। उठाऊँ?', english: 'A call from an unknown number. Should I answer?' };
 }
 
-/** The think text for a ringing call. [english]: the rider's latest words were English. */
-export function callRingingThink(call, english) {
+export function callVoiceLanguage(preferred, detected) {
+  switch (detected) {
+    case 'English only': return 'English';
+    case 'Hindi, in Devanagari script': return 'Hindi in Devanagari';
+    case 'Kannada': return 'Kannada';
+    case 'Marathi': return 'Marathi';
+  }
+  return {
+    'en-IN': 'English', 'kn-IN': 'Kannada', 'mr-IN': 'Marathi',
+  }[preferred] ?? 'Hindi in Devanagari';
+}
+
+/** The think text for a ringing call in the current or selected language. */
+export function callRingingThink(call, language) {
   const { who, hindi, english: inEnglish } = describeCaller(call);
-  return `${PHONE_EVENT} The rider's phone is ringing: an incoming call from ${who}. Ask the rider in one short sentence whether to answer it, ${english ? `in English only, like: "${inEnglish}"` : `in Hindi in Devanagari script, like: "${hindi}"`}`;
+  const example = language === 'English' ? inEnglish : language === 'Hindi in Devanagari' ? hindi : null;
+  return `${PHONE_EVENT} The rider's phone is ringing: an incoming call from ${who}. Ask the rider in ${language}, in one short sentence, whether to answer it.${example ? ` Example: "${example}"` : ''}`;
 }
 
 /** The think text after a call the rider took has ended: one short line, no chatter. */
-export const callEndedThink = (english) =>
-  `${PHONE_EVENT} The phone call has ended. Say only one very short line, ${english ? 'in English only, like: "Call over. Anything else?"' : 'in Hindi in Devanagari script, like: "Call खत्म। कुछ और?"'}`;
+export const callEndedThink = (language) =>
+  `${PHONE_EVENT} The phone call has ended. Say only one short line in ${language} to acknowledge that the call ended.`;

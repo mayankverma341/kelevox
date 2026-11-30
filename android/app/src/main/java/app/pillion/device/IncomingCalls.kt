@@ -1,7 +1,9 @@
 package app.pillion.device
 
 import app.pillion.data.Order
+import app.pillion.data.VoiceLanguage
 import app.pillion.safety.EmergencyContact
+import app.pillion.safety.RiderLanguage
 import app.pillion.safety.SafetyLine
 import app.pillion.safety.SafetyPhrases
 
@@ -35,6 +37,19 @@ fun identifyCaller(number: String?, order: Order?, contacts: List<EmergencyConta
 /** The last 10 digits of a phone number, or null if it has fewer (short codes, nothing). */
 internal fun lastTenDigits(number: String): String? = number.filter { it in '0'..'9' }.takeIf { it.length >= 10 }?.takeLast(10)
 
+internal fun incomingCallLanguage(preferred: VoiceLanguage, recentSpeech: String?): RiderLanguage {
+    if (recentSpeech?.any { it in '\u0C80'..'\u0CFF' } == true) return RiderLanguage.Kannada
+    if (preferred == VoiceLanguage.Marathi && recentSpeech?.any { it in '\u0900'..'\u097F' } == true) return RiderLanguage.Marathi
+    val spoken = recentSpeech?.let(SafetyPhrases::languageOf)
+    if (spoken != null && spoken != RiderLanguage.Unknown) return spoken
+    return when (preferred) {
+        VoiceLanguage.English -> RiderLanguage.English
+        VoiceLanguage.Kannada -> RiderLanguage.Kannada
+        VoiceLanguage.Marathi -> RiderLanguage.Marathi
+        VoiceLanguage.Hindi, VoiceLanguage.Hinglish -> RiderLanguage.Hindi
+    }
+}
+
 /**
  * What the phone itself says while it rings (Android mutes other apps' media sound during a ring,
  * Pillion's voice included, but not the alarm channel). No word in it counts as a yes or no in
@@ -42,12 +57,17 @@ internal fun lastTenDigits(number: String): String? = number.filter { it in '0'.
  */
 fun callQuestion(caller: Caller, orderActive: Boolean): SafetyLine = when {
     caller.kind == CallerKind.Customer && caller.name != null ->
-        SafetyLine("Customer ${caller.name} का call आ रहा है। उठाऊँ?", "Your customer ${caller.name} is calling. Take it?")
-    caller.kind == CallerKind.Customer -> SafetyLine("Customer का call आ रहा है। उठाऊँ?", "Your customer is calling. Take it?")
+        SafetyLine("Customer ${caller.name} का call आ रहा है। उठाऊँ?", "Your customer ${caller.name} is calling. Take it?",
+            "ನಿಮ್ಮ ಗ್ರಾಹಕ ${caller.name} ಕರೆ ಮಾಡುತ್ತಿದ್ದಾರೆ. ಕರೆ ಸ್ವೀಕರಿಸಬೇಕೇ?", "तुमचे ग्राहक ${caller.name} फोन करत आहेत. कॉल घ्यायचा का?")
+    caller.kind == CallerKind.Customer -> SafetyLine("Customer का call आ रहा है। उठाऊँ?", "Your customer is calling. Take it?",
+        "ನಿಮ್ಮ ಗ್ರಾಹಕರು ಕರೆ ಮಾಡುತ್ತಿದ್ದಾರೆ. ಕರೆ ಸ್ವೀಕರಿಸಬೇಕೇ?", "तुमचे ग्राहक फोन करत आहेत. कॉल घ्यायचा का?")
     caller.kind == CallerKind.EmergencyContact && caller.name != null ->
-        SafetyLine("${caller.name} का call आ रहा है। उठाऊँ?", "${caller.name} is calling. Take it?")
-    orderActive -> SafetyLine("Unknown number से call है, शायद customer हो। उठाऊँ?", "Unknown number calling, maybe your customer. Take it?")
-    else -> SafetyLine("Unknown number से call है। उठाऊँ?", "Unknown number calling. Take it?")
+        SafetyLine("${caller.name} का call आ रहा है। उठाऊँ?", "${caller.name} is calling. Take it?",
+            "${caller.name} ಕರೆ ಮಾಡುತ್ತಿದ್ದಾರೆ. ಕರೆ ಸ್ವೀಕರಿಸಬೇಕೇ?", "${caller.name} फोन करत आहेत. कॉल घ्यायचा का?")
+    orderActive -> SafetyLine("Unknown number से call है, शायद customer हो। उठाऊँ?", "Unknown number calling, maybe your customer. Take it?",
+        "ಅಪರಿಚಿತ ಸಂಖ್ಯೆಯಿಂದ ಕರೆ ಬಂದಿದೆ. ನಿಮ್ಮ ಗ್ರಾಹಕರಿರಬಹುದು. ಕರೆ ಸ್ವೀಕರಿಸಬೇಕೇ?", "अनोळखी नंबरवरून कॉल आहे. कदाचित तुमचे ग्राहक असतील. कॉल घ्यायचा का?")
+    else -> SafetyLine("Unknown number से call है। उठाऊँ?", "Unknown number calling. Take it?",
+        "ಅಪರಿಚಿತ ಸಂಖ್ಯೆಯಿಂದ ಕರೆ ಬಂದಿದೆ. ಕರೆ ಸ್ವೀಕರಿಸಬೇಕೇ?", "अनोळखी नंबरवरून कॉल आहे. कॉल घ्यायचा का?")
 }
 
 /** What the rider's words mean for a ringing call. */
@@ -63,12 +83,14 @@ object CallReplies {
         "no", "nope", "not now", "later", "call later", "reject", "decline", "cut", "cut it", "cut karo", "busy", "dont answer", "do not answer",
         "nahi", "nahin", "nhi", "na", "mat", "mat uthao", "mat utha", "baad mein", "baad me", "bad me", "abhi nahi", "kaat do", "kaato", "kaat de",
         "नहीं", "नही", "ना", "मत", "मत उठाओ", "बाद में", "अभी नहीं", "कट", "कट करो", "काट दो", "काटो", "काट दे", "रिजेक्ट", "नो", "बिजी", "लेटर",
+        "ಬೇಡ", "ಈಗ ಬೇಡ", "ಕರೆ ತಿರಸ್ಕರಿಸಿ", "ನಂತರ", "नको", "आत्ता नको", "कॉल नाकार", "नंतर",
     )
 
     val ANSWER = listOf(
         "yes", "yeah", "yep", "ok", "okay", "answer", "answer it", "pick up", "pick it up", "connect", "accept",
         "haan", "han", "haa", "ha", "haanji", "haan ji", "ji haan", "utha", "uthao", "utha lo", "uthalo", "utha do", "uthado", "theek hai", "thik hai", "kar do",
         "हां", "हा", "हांजी", "हां जी", "जी हां", "उठा", "उठाओ", "उठा लो", "उठालो", "उठा दो", "उठाइए", "ठीक है", "कर दो", "यस", "ओके", "आंसर", "कनेक्ट",
+        "ಹೌದು", "ಕರೆ ಸ್ವೀಕರಿಸಿ", "ಹೌದು ಸ್ವೀಕರಿಸಿ", "हो", "कॉल घ्या", "हो घ्या",
     )
 
     fun classifyDirect(transcript: String): CallReply {

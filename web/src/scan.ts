@@ -10,7 +10,9 @@ const genericAddress = /^(?:address|पता)(?:\s*[:\-]\s*|\s+|$)(.*)$/iu;
 const genericPhone = /^(?:(?:phone|mobile)(?: number)?|contact(?: number)?)(?:\s*[:\-]\s*|\s+|$)(.*)$/iu;
 const notName = /\b(?:details|you are here|you're here|call|chat|help|order|deliver(?:y|ing)|rider|driver|courier|address|phone|mobile|contact|restaurant|location|gate|road|street|sector|residency|apartment|house|pickup|payment|payout)\b|^(?:customer|recipient|receiver|name)$/iu;
 const mobile = /(?:^|[^\d+])((?:\+\s*91[\s.-]*)?[6-9]\d{4}[\s.-]*\d{5})(?!\d)/gu;
-const addressPart = /\b(?:flat|block|house|plot|sector|road|street|lane|residency|apartments?|building|colony|nagar|vihar|complex|near|avenue|floor)\b|\b\d{6}\b|^[\p{L}]{1,3}[- ]\d/iu;
+const addressPart = /\b(?:flat|block|house|plot|sector|road|street|lane|residency|apartments?|building|colony|nagar|vihar|complex|near|avenue|floor|tower|wing|unit)\b|\b\d{6}\b|^[\p{L}]{1,3}[- ]\d/iu;
+const addressBoundary = /^(?:(?:customer|receiver|recipient|consignee|rider|driver|courier|delivery partner|delivery executive|pickup|restaurant|merchant|payment|payout|earnings|delivery fee|order|items?|total|subtotal|quantity|qty|phone|mobile|contact|name|note|instructions?|landmark)\b|(?:call|chat|help|navigate|directions|track order|view map|you are here|mark delivered|delivered|delivering|cancel|cash on delivery|paid)(?:\s*[.:–-]|\s*$))/iu;
+const completePin = /(?:^|[^\d])[1-8]\d{2}[\s-]?\d{3}\s*[,.]?$/u;
 
 function customerName(raw = ''): string {
   const name = raw.replace(/^[^\p{L}]+/u, '').replace(/\s+(?:apartment|house)$/iu, '').trim();
@@ -49,23 +51,27 @@ export function parseOrderText(text: string): OrderFields {
     || valueOf(detailLines, genericPhone) || detailLines.join('\n');
   const numbers = [...new Set([...phoneEvidence.matchAll(mobile)].map(match => match[1].replace(/[^\d+]/gu, '')))];
   const phone = numbers.length === 1 ? numbers[0] : '';
-  const detailAddress = detailLines
-    .filter(line => addressPart.test(line) && (!name || customerName(line) !== name))
-    .map(line => line.replace(/^[A-Z]\s+(?=[A-Z]{1,3}-\d|\d)/u, '').replace(/,\s*$/u, '')).join(', ');
   const payout = valueOf(lines, /^(?:payout|earnings|delivery fee)\s*[:\-]?\s*(.*)$/iu).match(/\d+/u)?.[0] ?? '';
-  function readAddress(rows: string[], pattern: RegExp) {
-    const index = rows.findIndex(line => pattern.test(line));
-    if (index < 0) return '';
-    const inline = rows[index].match(pattern)?.[1]?.trim();
+  function readAddress(rows: string[], label?: RegExp) {
+    const start = rows.findIndex(line => label ? label.test(line)
+      : addressPart.test(line) && (!name || customerName(line) !== name) && !addressBoundary.test(line));
+    if (start < 0) return '';
+    const inline = label ? rows[start].match(label)?.[1]?.trim() : rows[start];
     const parts = inline ? [inline] : [];
-    for (const line of rows.slice(index + 1, index + 5)) {
-      if (customerHeading.test(line) || otherHeading.test(line) ||
-          !(addressPart.test(line) || /^[\p{L}\p{M} .'-]+,\s*[\p{L}\p{M}]/u.test(line))) break;
+    // A labeled drop can contain standalone building, neighborhood, and city lines.
+    // Keep adjacent lines until another field or the PIN instead of requiring an address keyword on every line.
+    for (const line of rows.slice(start + 1, start + 9)) {
+      if (completePin.test(parts.at(-1) ?? '') || customerHeading.test(line) || otherHeading.test(line) ||
+          addressLabel.test(line) || genericAddress.test(line) || addressBoundary.test(line) ||
+          (name && customerName(line) === name) ||
+          /^(?:\+\s*)?(?:91[\s.-]*)?[6-9]\d{4}[\s.-]*\d{5}$/u.test(line) ||
+          !/^[\p{L}\p{N}][\p{L}\p{M}\p{N}\s,.'’/#()-]*$/u.test(line)) break;
       parts.push(line);
     }
-    return parts.map(line => line.replace(/,\s*$/u, '')).join(', ');
+    return parts.map(line => line.replace(/^[A-Z]\s+(?=[A-Z]{1,3}-\d|\d)/u, '')
+      .replace(/,\s*$/u, '')).join(', ');
   }
-  const address = readAddress(lines, addressLabel) || readAddress(detailLines, genericAddress) || detailAddress;
+  const address = readAddress(lines, addressLabel) || readAddress(detailLines, genericAddress) || readAddress(detailLines);
   return { name: name.slice(0, 65), phone, address: address.slice(0, 220), area: '', payout };
 }
 

@@ -61,11 +61,18 @@ test('a final voice approval confirms once even when Agora repeats the prepare o
   onRiderTurn(ride, { turnId: 4, text: 'Yes.' });
   assert.equal((await earlyConfirm).body.status, 'sms_sent');
   assert.equal((await runTool(ride, 'prepareSms', { message })).body.status, 'sms_sent');
+  onRiderTurn(ride, { turnId: 5, text: 'How far is the drop?' });
+  const delayed = await runTool(ride, 'confirmPendingAction', { answer: 'yes' });
+  assert.equal(delayed.body.status, 'sms_sent');
+  assert.equal(delayed.body.previous_action, true);
   assert.equal(relays.filter(relay => relay.action === 'sms').length, 1);
 
-  onRiderTurn(ride, { turnId: 5, text: 'WhatsApp the customer.' });
+  onRiderTurn(ride, { turnId: 6, text: 'WhatsApp the customer.' });
   await runTool(ride, 'prepareWhatsApp', { message });
-  onRiderTurn(ride, { turnId: 6, text: 'Send directly.' });
+  const confirmsOldDraft = await runTool(ride, 'confirmPendingAction', { answer: 'yes' });
+  assert.equal(confirmsOldDraft.body.error, 'rider_did_not_clearly_confirm');
+  assert.equal(relays.filter(relay => relay.action === 'whatsapp').length, 0);
+  onRiderTurn(ride, { turnId: 7, text: 'Send directly.' });
   assert.equal((await runTool(ride, 'confirmPendingAction', { answer: 'yes' })).body.status, 'whatsapp_send_requested');
   assert.deepEqual(relays.filter(relay => relay.action === 'whatsapp').map(relay => relay.args.mode), ['auto_send']);
 });

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -271,24 +272,25 @@ private fun Greeting(name: String, today: EarningsDb.DayTotal?, setupIssueCount:
     }
 }
 
-/** `.polish .fixchip`: 28 dp tall; its touch area reaches 48 dp (the CSS ::after, Compose's touch-target rule). */
+/** The 28 dp visual chip sits inside a 48 dp layout and click target. */
 @Composable
 private fun FixPill(count: Int, onClick: () -> Unit) {
     val c = Home.colors
     val shape = RoundedCornerShape(14.dp)
-    Row(
-        Modifier
-            .height(28.dp)
-            .background(c.fixFill, shape)
-            .border(1.dp, c.fixBorder, shape)
-            .clip(shape)
-            .clickable(onClickLabel = stringResource(R.string.setup_open), role = Role.Button, onClick = onClick)
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    Box(
+        Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)
+            .clickable(onClickLabel = stringResource(R.string.setup_open), role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(painterResource(R.drawable.ic_home_shield), contentDescription = null, tint = c.fixInk, modifier = Modifier.size(14.dp))
-        Text(pluralStringResource(R.plurals.setup_count, count, count), style = HomeType.fix, color = c.fixInk, maxLines = 1)
+        Row(
+            Modifier.height(28.dp).background(c.fixFill, shape).border(1.dp, c.fixBorder, shape)
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(painterResource(R.drawable.ic_home_shield), contentDescription = null, tint = c.fixInk, modifier = Modifier.size(14.dp))
+            Text(pluralStringResource(R.plurals.setup_count, count, count), style = HomeType.fix, color = c.fixInk, maxLines = 1)
+        }
     }
 }
 

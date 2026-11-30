@@ -1,7 +1,9 @@
 package app.pillion.device
 
 import app.pillion.data.Order
+import app.pillion.data.VoiceLanguage
 import app.pillion.safety.EmergencyContact
+import app.pillion.safety.RiderLanguage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -88,6 +90,17 @@ class IncomingCallsTest {
         assertEquals(CallReply.Answer, CallReplies.classifyDirect("Yes, answer it"))
         assertEquals(CallReply.Decline, CallReplies.classifyDirect("Not now"))
         assertEquals(CallReply.Unclear, CallReplies.classifyDirect("Yes, send the delivery message"))
+        assertEquals(CallReply.Answer, CallReplies.classifyDirect("हो घ्या"))
+        assertEquals(CallReply.Decline, CallReplies.classifyDirect("ಈಗ ಬೇಡ"))
+    }
+
+    @Test
+    fun `the first ring uses the selected language and later rings can follow recent speech`() {
+        assertEquals(RiderLanguage.English, incomingCallLanguage(VoiceLanguage.English, null))
+        assertEquals(RiderLanguage.Marathi, incomingCallLanguage(VoiceLanguage.Marathi, "किती वाजले?"))
+        assertEquals(RiderLanguage.Kannada, incomingCallLanguage(VoiceLanguage.Kannada, " "))
+        assertEquals(RiderLanguage.English, incomingCallLanguage(VoiceLanguage.Hindi, "Where am I?"))
+        assertEquals(RiderLanguage.Hindi, incomingCallLanguage(VoiceLanguage.English, "मैं कहाँ हूँ?"))
     }
 
     @Test
@@ -99,6 +112,7 @@ class IncomingCallsTest {
         for (caller in callers) for (orderActive in listOf(true, false)) {
             val line = callQuestion(caller, orderActive)
             assertReply(CallReply.Unclear, line.hindi, line.english)
+            assertReply(CallReply.Unclear, line.forLanguage(RiderLanguage.Kannada), line.forLanguage(RiderLanguage.Marathi))
         }
     }
 

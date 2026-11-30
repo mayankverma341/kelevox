@@ -44,6 +44,18 @@ export function createRide({ channel, uid, platform = 'android', language = 'hin
 
 export const rideForToken = (token) => (token ? rides.get(token) : undefined);
 
+/** A delayed ringing event for a call already ended cannot mark the phone as ringing again. */
+export function acceptCallEvent(ride, id, state) {
+  const previous = ride.lastCallEvent;
+  if (id === undefined) return previous === undefined; // Older clients never send an ID.
+  if (!Number.isSafeInteger(id) || id < 1) return false;
+  if (previous && (id < previous.id || id === previous.id && (previous.state === 'ended' || state === 'ringing'))) {
+    return false;
+  }
+  ride.lastCallEvent = { id, state };
+  return true;
+}
+
 /** The most recently started ride (local screenshots and demos: /debug/think-latest). */
 export const newestRide = () => [...rides.values()].reduce((a, b) => (!a || b.startedAt > a.startedAt ? b : a), undefined);
 

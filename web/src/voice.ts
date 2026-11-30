@@ -167,7 +167,11 @@ export function listenOnce(language: string, heard: (text: string) => void, stat
   }
   return () => {
     recognition.onresult = recognition.onerror = recognition.onend = null;
-    recognition.abort();
+    try {
+      recognition.abort();
+    } catch {
+      // Some browsers reject abort once recognition has already ended.
+    }
   };
 }
 

@@ -56,19 +56,24 @@ const startsPerIp = rateLimiter({ max: config.limits.startsPer10Min, windowMs: 1
 const startsPerDevice = rateLimiter({ max: config.limits.startsPer10Min, windowMs: 10 * 60_000 });
 
 // India time: the day's caps reset at midnight IST.
-const today = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
-let usage = { day: today(), rides: 0, agentMs: 0 };
+const IST_OFFSET = 5.5 * 3600_000;
+const DAY_MS = 24 * 3600_000;
+const usageDayStart = (now = Date.now()) => Math.floor((now + IST_OFFSET) / DAY_MS) * DAY_MS - IST_OFFSET;
+let usage = { day: usageDayStart(), rides: 0, agentMs: 0 };
 const liveAgents = new Map(); // agent id → start time, for minutes not yet counted
 
 function currentUsage() {
-  if (usage.day !== today()) usage = { day: today(), rides: 0, agentMs: 0 };
+  const day = usageDayStart();
+  if (usage.day !== day) usage = { day, rides: 0, agentMs: 0 };
   return usage;
 }
 
 /** Agent minutes today: finished agents plus the running ones so far. */
 function agentMinutesToday() {
-  const running = [...liveAgents.values()].reduce((sum, since) => sum + (Date.now() - since), 0);
-  return (currentUsage().agentMs + running) / 60_000;
+  const day = currentUsage();
+  const now = Date.now();
+  const running = [...liveAgents.values()].reduce((sum, since) => sum + Math.max(0, now - Math.max(day.day, since)), 0);
+  return (day.agentMs + running) / 60_000;
 }
 
 /**
@@ -111,11 +116,12 @@ export function agentStarted(agentId) {
   liveAgents.set(agentId, Date.now());
 }
 
-export function agentStopped(agentId) {
+export function agentStopped(agentId, stoppedAt = Date.now()) {
   const since = liveAgents.get(agentId);
   if (since === undefined) return;
   liveAgents.delete(agentId);
-  currentUsage().agentMs += Date.now() - since;
+  const day = currentUsage();
+  day.agentMs += Math.max(0, Math.min(stoppedAt, Date.now()) - Math.max(since, day.day));
 }
 
 export const usageToday = () => ({

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { answerFromPhone, createRide, endRide } from '../src/rides.js';
 import { replyLanguage, runTool } from '../src/tools.js';
+import { callEndedThink, callRingingThink, callVoiceLanguage } from '../src/prompt.js';
 
 test('a missing location never erases the active delivery from the ETA result', async (t) => {
   const ride = createRide({ channel: 'test', uid: 1 });
@@ -47,4 +48,12 @@ test('the current-delivery tool returns the name without other order details', a
     return new Response(null, { status: 204 });
   });
   assert.deepEqual((await runTool(ride, 'getActiveDelivery', {})).body, { customer_name: 'Maya Sen' });
+});
+
+test('incoming prompts fall back to the selected language until the rider speaks', () => {
+  const caller = { caller: 'unknown', orderActive: false };
+  assert.match(callRingingThink(caller, callVoiceLanguage('en-IN', null)), /Ask the rider in English/);
+  assert.match(callRingingThink(caller, callVoiceLanguage('kn-IN', null)), /Ask the rider in Kannada/);
+  assert.match(callEndedThink(callVoiceLanguage('mr-IN', null)), /in Marathi/);
+  assert.match(callEndedThink(callVoiceLanguage('hi-IN', 'English only')), /in English/);
 });

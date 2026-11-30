@@ -550,6 +550,9 @@ private fun RideScreen(
     val globeLevel = rememberGlobeLevel()
     var sheet by remember { mutableStateOf(Sheet.None) }
     LaunchedEffect(scanPanel != null) { if (scanPanel != null) sheet = Sheet.None }
+    LaunchedEffect(setupCard == null) {
+        if (setupCard == null && sheet == Sheet.Setup) sheet = Sheet.None
+    }
 
     val icons = @Composable {
         GlassIconButton(
@@ -806,7 +809,7 @@ private fun RideClock(startedAt: Long, demoVoiceClock: DemoVoiceClock?) {
     }
 }
 
-/** A 44 dp glass circle with a 22 dp icon (theme, scan order, debug, settings); Compose widens its touch area to 48 dp. */
+/** A 48 dp glass circle with a 22 dp icon for theme, scan order, debug, and settings. */
 @Composable
 private fun GlassIconButton(@DrawableRes icon: Int, description: String, onClick: () -> Unit) {
     val colors = Pillion.colors

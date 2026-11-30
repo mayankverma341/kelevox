@@ -1,5 +1,6 @@
 package app.pillion.ride
 
+import android.os.SystemClock
 import android.content.Context
 import android.util.Log
 import app.pillion.BuildConfig
@@ -17,6 +18,7 @@ import app.pillion.device.CallReplies
 import app.pillion.device.CallReply
 import app.pillion.device.Caller
 import app.pillion.device.callQuestion
+import app.pillion.device.incomingCallLanguage
 import app.pillion.device.callState
 import app.pillion.device.identifyCaller
 import app.pillion.device.pausesPillion
@@ -99,6 +101,7 @@ class RideRepository(
     /** The rider's latest final transcript: what Pillion says outside the LLM follows its language. */
     @Volatile
     private var lastRiderText: String? = null
+    private var lastRiderTextAt = 0L
     /** The rider's latest words while the phone rings (not while it asked), and when (wall clock). */
     @Volatile
     private var callReply: Pair<String, Long>? = null
@@ -113,6 +116,8 @@ class RideRepository(
     private val contacts = appContext.pillion.contacts
 
     suspend fun start(): RideCredentials {
+        lastRiderText = null
+        lastRiderTextAt = 0L
         val ride = withContext(NonCancellable) { api.startAgent(uiPrefs.voiceLanguage.value.id) }
         voice.keepAudioWhileRinging = ride.callAnswer && uiPrefs.answerCalls.value
         try {
@@ -191,6 +196,7 @@ class RideRepository(
             voice.riderTurns.collect { turn ->
                 safety.onRiderTurn(turn.text)
                 lastRiderText = turn.text
+                lastRiderTextAt = SystemClock.elapsedRealtime()
                 // While the phone rings: the rider's answer, unless the phone was asking just then.
                 if (ringingSinceMs > 0L) {
                     val now = System.currentTimeMillis()
@@ -262,6 +268,7 @@ class RideRepository(
         var asked = false
         var answered = false
         var paused: Boolean? = null
+        var callId = 0L
         uiPrefs.answerCalls.flatMapLatest { enabled ->
             voice.setIncomingCallVoiceEnabled(ride.callAnswer && enabled)
             callState(appContext, withNumber = enabled)
@@ -271,6 +278,7 @@ class RideRepository(
                     // Android may report a ring twice, the second time with the number.
                     number = state.number ?: number
                     if (!ringing) {
+                        val id = ++callId
                         ringing = true
                         ringingSinceMs = System.currentTimeMillis()
                         askWhileRinging = canAskAboutCall(ride)
@@ -283,7 +291,7 @@ class RideRepository(
                                 val order = orders.activeOrder()
                                 val caller = identifyCaller(number, order, contacts.contacts.value)
                                 Log.i(CALL_TAG, "Caller ${caller.kind.wireName} (number ${if (number != null) "given" else "not given"})")
-                                callScope.launch { reportCall(ride, ringingEvent(caller, orderActive = order != null)) }
+                                callScope.launch { reportCall(ride, ringingEvent(caller, orderActive = order != null, id = id)) }
                                 speakCallQuestion(callQuestion(caller, orderActive = order != null))
                             }
                         }
@@ -297,7 +305,7 @@ class RideRepository(
                 CallState.Idle -> {
                     ask?.cancel()
                     if (asked) {
-                        val event = JSONObject().put("state", "ended").put("answered", answered)
+                        val event = JSONObject().put("state", "ended").put("answered", answered).put("call_id", callId)
                         launch { reportCall(ride, event) }
                     }
                     ringing = false
@@ -326,8 +334,9 @@ class RideRepository(
             !voice.familyPresent.value && !voice.micMuted.value && safety.state.value == SafetyState.Idle
 
     /** Who is calling, decided on the phone: by kind and name, never the number. */
-    private fun ringingEvent(caller: Caller, orderActive: Boolean) = JSONObject()
+    private fun ringingEvent(caller: Caller, orderActive: Boolean, id: Long) = JSONObject()
         .put("state", "ringing")
+        .put("call_id", id)
         .put("local_prompt", true)
         .put("caller", caller.kind.wireName)
         .put("order_active", orderActive)
@@ -339,7 +348,8 @@ class RideRepository(
      * mic hears that too: words heard meanwhile and just after don't count as the rider's answer.
      */
     private suspend fun speakCallQuestion(line: SafetyLine) {
-        val language = lastRiderText?.let(SafetyPhrases::languageOf)?.takeIf { it != RiderLanguage.Unknown } ?: RiderLanguage.Hindi
+        val recentSpeech = lastRiderText?.takeIf { SystemClock.elapsedRealtime() - lastRiderTextAt < 60_000L }
+        val language = incomingCallLanguage(uiPrefs.voiceLanguage.value, recentSpeech)
         callDeafUntilMs = Long.MAX_VALUE
         try {
             voice.playLocalAudio {
